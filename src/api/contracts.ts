@@ -21,9 +21,18 @@ export class ContractError extends Error {
 
 const useMock = import.meta.env.VITE_USE_MOCK_API !== 'false'
 
-/** contracts.processing_status (backend feat/initial-db-schema) */
+/**
+ * contracts.processing_status. backend V1 마이그레이션의 6종 +
+ * V2(feat/5-contract-results)에서 추가된 RETAKE_REQUIRED.
+ */
 export type ProcessingStatus =
-  'UPLOADED' | 'OCR_PROCESSING' | 'EXTRACTING' | 'REVIEWING' | 'COMPLETED' | 'FAILED'
+  | 'UPLOADED'
+  | 'OCR_PROCESSING'
+  | 'EXTRACTING'
+  | 'REVIEWING'
+  | 'RETAKE_REQUIRED'
+  | 'COMPLETED'
+  | 'FAILED'
 
 /** GET /contracts 목록 한 줄. 응답 상세는 명세 확정 전 가정. */
 export type ContractSummary = {
@@ -36,6 +45,12 @@ export type ContractSummary = {
 
 // 목 응답용 메모리 저장소 (새로고침하면 처음 상태로 돌아간다)
 const mockContracts: ContractSummary[] = [
+  {
+    id: '00000000-0000-4000-8000-000000000004',
+    title: '부산 해운대구 투룸',
+    processingStatus: 'RETAKE_REQUIRED',
+    createdAt: '2026-11-22T09:05:00+09:00',
+  },
   {
     id: '00000000-0000-4000-8000-000000000003',
     title: '부산 금정구 원룸',

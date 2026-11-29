@@ -36,7 +36,8 @@ describe('HistoryScreen', () => {
     const list = screen.getByRole('list')
     const rows = within(list).getAllByRole('listitem')
     expect(rows[0]).toHaveTextContent('제목 없는 계약서')
-    expect(rows[0]).toHaveTextContent('분석 중')
+    expect(rows[0]).toHaveTextContent('조건 검토 중')
+    expect(rows[0]).toHaveTextContent('분석 3/3 단계예요')
     expect(within(rows[0]!).queryByRole('button')).toBeNull()
     await userEvent.click(within(rows[1]!).getByRole('button'))
     expect(props.onOpen).toHaveBeenCalledWith(done)
@@ -46,6 +47,13 @@ describe('HistoryScreen', () => {
     setMockContracts([c({ processingStatus: 'FAILED' })])
     const props = setup()
     await userEvent.click(await screen.findByRole('button', { name: /분석 실패/ }))
+    expect(props.onNew).toHaveBeenCalledOnce()
+  })
+
+  it('sends retake-required contracts to a new upload', async () => {
+    setMockContracts([c({ processingStatus: 'RETAKE_REQUIRED' })])
+    const props = setup()
+    await userEvent.click(await screen.findByRole('button', { name: /다시 찍기/ }))
     expect(props.onNew).toHaveBeenCalledOnce()
   })
 
