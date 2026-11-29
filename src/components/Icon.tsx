@@ -24,6 +24,8 @@ const paths = {
     'M10 9H8',
   ],
   x: ['M18 6 6 18', 'm6 6 12 12'],
+  clock: ['M12 6v6l4 2'],
+  loader: ['M21 12a9 9 0 1 1-6.219-8.56'],
   eye: [
     'M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0',
   ],
@@ -58,7 +60,7 @@ export function Icon({ name, size = 24, strokeWidth = 1.5, ...rest }: Props) {
       focusable="false"
       {...rest}
     >
-      {name === 'info' && <circle cx="12" cy="12" r="10" />}
+      {(name === 'info' || name === 'clock') && <circle cx="12" cy="12" r="10" />}
       {name === 'camera' && <circle cx="12" cy="13" r="3" />}
       {name === 'eye' && <circle cx="12" cy="12" r="3" />}
       {paths[name].map((d) => (

@@ -32,7 +32,8 @@
   --color-navy-900: oklch(0.155 0.060 261);
   --color-red-50: oklch(0.940 0.040 18);
   --color-orange-50: oklch(0.955 0.040 62);
-  --color-orange-text: oklch(0.560 0.150 56);
+  --color-orange-text: oklch(0.520 0.140 56);
+  --color-red-text: oklch(0.520 0.200 22);
   --color-green-50: oklch(0.955 0.040 154);
   --color-pc-screen-bg: oklch(0.976 0.003 265);
   --color-brown-900: oklch(0.359 0.083 39);

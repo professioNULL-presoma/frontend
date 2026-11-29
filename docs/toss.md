@@ -45,7 +45,8 @@ colors:
   ## Badge washed tones (추정 — 정식 토큰 없음, badge 절 참고)
   red-50: oklch(0.940 0.040 18) # red badge 배경 (추정)
   orange-50: oklch(0.955 0.040 62) # orange badge 배경 (추정)
-  orange-text: oklch(0.560 0.150 56) # orange badge 텍스트 — orange-500은 흰/옅은 배경 대비 부족 (추정)
+  orange-text: oklch(0.520 0.140 56) # orange badge 텍스트 — orange-500은 흰/옅은 배경 대비 부족. orange-50 위 4.96:1 (추정, 0.560→0.520로 낮춰 AA 충족)
+  red-text: oklch(0.520 0.200 22) # red badge 텍스트 — red-500은 red-50 위 3.0:1이라 12px 글자에 부족. red-50 위 5.0:1 (추정)
   green-50: oklch(0.955 0.040 154) # green badge 배경 (추정)
   ## PC
   pc-screen-bg: oklch(0.976 0.003 265) # pcScreenBg — PC 화면 바탕 (라이트)
@@ -403,7 +404,26 @@ pressed state는 `{colors.press-overlay}` (검정 26%)를 fill 위에 얹는 방
 
 ### badge
 
-22px 높이, 6px radius — chip보다 작고 더 정보 밀도 높은 표면에 사용된다. 시맨틱 색에 매핑된 washed 배경과 페어링된다 (예: red badge는 옅은 분홍 배경 + `{colors.red-500}` 텍스트; green badge는 옅은 민트 배경 + `{colors.green-500}` 텍스트). 핸드오프 번들의 `colors_and_type.css`는 시맨틱 base step(`red-500/600`, `green-500`)만 정의하고 badge 전용 washed 배경 step은 노출하지 않으므로, washed 톤은 base hue에서 lightness를 끌어올린 추정값으로 운용한다 — red badge ≈ `oklch(0.940 0.040 18)` (정식 토큰 없음, 추정).
+22px 높이, 6px radius — chip보다 작고 더 정보 밀도 높은 표면에 사용된다. 시맨틱 색에 매핑된 washed 배경과 페어링된다 (예: red badge는 옅은 분홍 배경 + `{colors.red-500}` 텍스트; green badge는 옅은 민트 배경 + `{colors.green-500}` 텍스트). 핸드오프 번들의 `colors_and_type.css`는 시맨틱 base step(`red-500/600`, `green-500`)만 정의하고 badge 전용 washed 배경 step은 노출하지 않으므로, washed 톤은 base hue에서 lightness를 끌어올린 추정값으로 운용한다 — red badge ≈ `oklch(0.940 0.040 18)` (정식 토큰 없음, 추정). 텍스트는 대비를 위해 `{colors.red-text}`·`{colors.orange-text}`를 쓴다.
+
+#### badge · 분석 상태 (집사 서비스 확장)
+
+토스 원본에는 없는 집사 전용 규칙이다. 계약서 분석 상태(`contracts.processing_status`, backend V1·V2 마이그레이션) 7종을 badge 하나로 보여준다. 색만으로 구분하지 않도록 상태마다 아이콘을 함께 쓴다. 텍스트 색은 모두 배경 위 4.5:1 이상이다.
+
+| 상태 | 문구 | 톤 | 배경 / 텍스트 | 아이콘 | 목록 보조 문구 | 누르면 |
+|---|---|---|---|---|---|---|
+| `UPLOADED` | 대기 중 | neutral | `{colors.grey-100}` / `{colors.grey-700}` (6.5:1) | clock | 곧 분석을 시작해요 | — |
+| `OCR_PROCESSING` | 글자 읽는 중 | progress | `{colors.blue-50}` / `{colors.blue-600}` (5.0:1) | loader | 분석 1/3 단계예요 | — |
+| `EXTRACTING` | 항목 정리 중 | progress | 〃 | loader | 분석 2/3 단계예요 | — |
+| `REVIEWING` | 조건 검토 중 | progress | 〃 | loader | 분석 3/3 단계예요 | — |
+| `RETAKE_REQUIRED` | 다시 찍기 | caution | `{colors.orange-50}` / `{colors.orange-text}` (5.0:1) | camera | 글자가 잘 안 보여요 | 다시 올리기 |
+| `COMPLETED` | 분석 완료 | safe | `{colors.green-50}` / `{colors.green-500}` (5.0:1) | check | 결과 보기 | 결과 화면 |
+| `FAILED` | 분석 실패 | warning | `{colors.red-50}` / `{colors.red-text}` (5.0:1) | warn | 다시 올려주세요 | 다시 올리기 |
+
+- 톤 의미: neutral = 아직 시작 전, progress = 시스템이 처리 중(사용자가 할 일 없음), caution = 사용자가 해야 할 일 있음, safe = 끝남, warning = 실패.
+- 진행 중 3단계는 같은 톤으로 묶고 문구와 단계 번호로만 구분한다. 색이 자주 바뀌면 문제가 생긴 것처럼 보여서다.
+- 결과 화면의 위험도 badge(warning·caution·safe)와 색 체계를 공유한다. 빨강 = 문제, 주황 = 확인 필요, 초록 = 괜찮음으로 뜻이 같다.
+- 구현: `src/components/StatusBadge.tsx` (`statusView`가 문구·톤·아이콘·동작의 단일 원천).
 
 ### list-row
 
