@@ -2,11 +2,16 @@ import { ApiError, request } from './client'
 import { currentMockConsentId } from './consents'
 
 /**
- * POST /api/auth/login — backend dev `auth/AuthController.java` 기준.
- * 응답은 공통 형식 { success, data, error } 로 감싸서 온다. 토큰은 1시간 유효.
+ * 로그인: POST /api/v1/sessions (백엔드가 연동용으로 안내한 경로, 201).
+ * 응답은 공통 형식 { success, data, error } 로 감싸서 온다. 토큰은 1시간(expiresIn 초) 유효.
  */
 export type LoginRequest = { email: string; password: string }
-export type LoginData = { accessToken: string; user: { id?: string; nickname: string } }
+export type LoginData = {
+  accessToken: string
+  tokenType?: string
+  expiresIn?: number
+  user: { id?: string; email?: string; nickname: string }
+}
 type Envelope<T> =
   | { success: true; data: T; error: null }
   | { success: false; data: null; error: { code: string; message: string } }
@@ -70,26 +75,28 @@ async function mockLogin({ email, password }: LoginRequest): Promise<Envelope<Lo
 }
 
 /**
- * POST /api/auth/signup — 201 과 data.userId 만 돌려준다.
- * 그래서 가입 후 같은 정보로 login() 을 불러 토큰을 받는다.
+ * 회원가입: POST /api/v1/users (201). 토큰은 주지 않으므로
+ * 가입 후 같은 정보로 login() 을 불러 토큰을 받는다.
  */
 export type SignupRequest = {
   email: string
   password: string
   nickname: string
-  /** 동의한 문서 id (consent_documents.id) */
-  agreedConsentDocumentIds: string[]
+  /** 약관 조회(GET /consent-documents/SIGNUP_PRIVACY)에서 받은 data.id */
+  consentDocumentIds: string[]
 }
+type CreatedUser = { id: string; email: string; nickname: string; createdAt: string }
 
 async function mockSignup({
   email,
-  agreedConsentDocumentIds,
-}: SignupRequest): Promise<Envelope<{ userId: string }>> {
+  nickname,
+  consentDocumentIds,
+}: SignupRequest): Promise<Envelope<CreatedUser>> {
   await new Promise((r) => setTimeout(r, 500))
   // 백엔드처럼 지금 시행 중인 가입 약관 id 하나만 받는다
   if (
-    agreedConsentDocumentIds.length !== 1 ||
-    agreedConsentDocumentIds[0] !== currentMockConsentId('SIGNUP_PRIVACY')
+    consentDocumentIds.length !== 1 ||
+    consentDocumentIds[0] !== currentMockConsentId('SIGNUP_PRIVACY')
   ) {
     return {
       success: false,
@@ -104,18 +111,22 @@ async function mockSignup({
       error: { code: 'EMAIL_ALREADY_EXISTS', message: '이미 가입된 이메일이에요.' },
     }
   }
-  return { success: true, data: { userId: crypto.randomUUID() }, error: null }
+  return {
+    success: true,
+    data: { id: crypto.randomUUID(), email, nickname, createdAt: new Date().toISOString() },
+    error: null,
+  }
 }
 
 export async function signup(body: SignupRequest): Promise<LoginData> {
-  let res: Envelope<{ userId: string }>
+  let res: Envelope<CreatedUser>
   if (useMock) {
     res = await mockSignup(body)
     if (res.success)
       mockUsers.set(body.email.toLowerCase(), { nickname: body.nickname, password: body.password })
   } else {
     try {
-      res = await request<Envelope<{ userId: string }>>('/auth/signup', {
+      res = await request<Envelope<CreatedUser>>('/v1/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -134,7 +145,7 @@ export async function login(body: LoginRequest): Promise<LoginData> {
     res = await mockLogin(body)
   } else {
     try {
-      res = await request<Envelope<LoginData>>('/auth/login', {
+      res = await request<Envelope<LoginData>>('/v1/sessions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),

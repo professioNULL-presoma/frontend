@@ -9,9 +9,12 @@ export default defineConfig(({ mode }) => {
     plugins: [react()],
     server: {
       // 백엔드에 CORS 설정이 없어서 개발 중에는 /api/* 를 프록시로 넘긴다.
-      // 백엔드 API는 /api 로 시작하므로 그대로 넘기고, /health 만 /api 없이 있다.
+      // 개발 서버(nginx, 80번)는 /api/* 를 그대로 받는다. 백엔드에 직접 붙일 때(8080)만
+      // /health 가 /api 없이 있어서 경로를 바꿔 준다.
       proxy: {
-        '/api/health': { target, changeOrigin: true, rewrite: () => '/health' },
+        ...(new URL(target).port === '8080'
+          ? { '/api/health': { target, changeOrigin: true, rewrite: () => '/health' } }
+          : {}),
         '/api': { target, changeOrigin: true },
       },
     },

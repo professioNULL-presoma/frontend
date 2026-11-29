@@ -103,7 +103,7 @@ export function SignupScreen({ onBack, onSignedUp }: Props) {
         email: normalizeEmail(values.email),
         password: values.password,
         nickname: values.nickname.trim(),
-        agreedConsentDocumentIds: [agreedDocId],
+        consentDocumentIds: [agreedDocId],
       })
       onSignedUp(data)
     } catch (err) {
