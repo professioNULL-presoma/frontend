@@ -37,6 +37,45 @@ describe('validateSignup', () => {
 })
 
 describe('SignupScreen', () => {
+  it('keeps the button off until all four fields are filled', async () => {
+    render(<SignupScreen onBack={() => {}} onSignedUp={() => {}} />)
+    const button = screen.getByRole('button', { name: '가입하기' })
+    expect(button).toBeDisabled()
+    await userEvent.type(screen.getByLabelText('이메일'), 'a@b.cd')
+    await userEvent.type(screen.getByLabelText('비밀번호'), 'abcd1234')
+    await userEvent.type(screen.getByLabelText('비밀번호 확인'), 'abcd1234')
+    expect(button).toBeDisabled()
+    await userEvent.type(screen.getByLabelText('닉네임'), '새내기')
+    expect(button).toBeEnabled()
+  })
+
+  it('marks a field red when leaving it with a wrong value', async () => {
+    render(<SignupScreen onBack={() => {}} onSignedUp={() => {}} />)
+    await userEvent.type(screen.getByLabelText('비밀번호'), 'short')
+    await userEvent.tab()
+    expect(screen.getByLabelText('비밀번호')).toHaveAccessibleDescription(
+      '영문과 숫자를 섞어 8자 이상으로 입력해 주세요',
+    )
+    await userEvent.type(screen.getByLabelText('비밀번호 확인'), 'other')
+    await userEvent.tab()
+    expect(screen.getByLabelText('비밀번호 확인')).toHaveAccessibleDescription(
+      '비밀번호가 서로 달라요',
+    )
+  })
+
+  it('sends a lowercased email and accepts a 20-emoji nickname', async () => {
+    const onSignedUp = vi.fn()
+    render(<SignupScreen onBack={() => {}} onSignedUp={onSignedUp} />)
+    await userEvent.type(screen.getByLabelText('이메일'), ' New2@Jipsa.KR ')
+    await userEvent.type(screen.getByLabelText('비밀번호'), 'abcd1234')
+    await userEvent.type(screen.getByLabelText('비밀번호 확인'), 'abcd1234')
+    await userEvent.type(screen.getByLabelText('닉네임'), '🏠'.repeat(20))
+    expect(screen.getByLabelText('닉네임')).toHaveValue('🏠'.repeat(20))
+    await agree()
+    await userEvent.click(screen.getByRole('button', { name: '가입하기' }))
+    await vi.waitFor(() => expect(onSignedUp).toHaveBeenCalledOnce(), { timeout: 3000 })
+  })
+
   it('unchecks consent and asks again when the terms change after confirming', async () => {
     const original = await getConsentDocument('SIGNUP_PRIVACY')
     render(<SignupScreen onBack={() => {}} onSignedUp={() => {}} />)

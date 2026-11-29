@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { AuthError, MOCK_ACCOUNT, login, type LoginData } from '../api/auth'
+import { emailError, normalizeEmail } from '../lib/authRules'
 import { BottomCTA } from '../components/BottomCTA'
 import { Icon } from '../components/Icon'
 import { TextField } from '../components/TextField'
@@ -14,13 +15,14 @@ type Props = {
 
 type Errors = { email?: string; password?: string; form?: string }
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const passwordError = (v: string) => (v ? undefined : '비밀번호를 입력해 주세요')
 
 function validate(email: string, password: string): Errors {
   const e: Errors = {}
-  if (!email.trim()) e.email = '이메일을 입력해 주세요'
-  else if (!EMAIL_RE.test(email.trim())) e.email = '이메일 형식이 맞지 않아요'
-  if (!password) e.password = '비밀번호를 입력해 주세요'
+  const em = emailError(email)
+  if (em) e.email = em
+  const pw = passwordError(password)
+  if (pw) e.password = pw
   return e
 }
 
@@ -30,6 +32,8 @@ export function LoginScreen({ onLoggedIn, onSignup, showMockHint = false }: Prop
   const [showPassword, setShowPassword] = useState(false)
   const [errors, setErrors] = useState<Errors>({})
   const [submitting, setSubmitting] = useState(false)
+  // 두 칸이 모두 채워져야 버튼이 켜진다
+  const filled = email.trim() !== '' && password !== ''
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -40,7 +44,7 @@ export function LoginScreen({ onLoggedIn, onSignup, showMockHint = false }: Prop
 
     setSubmitting(true)
     try {
-      onLoggedIn(await login({ email: email.trim(), password }))
+      onLoggedIn(await login({ email: normalizeEmail(email), password }))
     } catch (err) {
       setErrors({
         form:
@@ -77,9 +81,15 @@ export function LoginScreen({ onLoggedIn, onSignup, showMockHint = false }: Prop
             value={email}
             error={errors.email}
             onChange={(e) => {
-              setEmail(e.target.value)
+              const next = e.target.value
+              setEmail(next)
+              // 빨간 줄이 떠 있으면 고치는 대로 바로 다시 검사한다
               if (errors.email || errors.form)
-                setErrors((v) => ({ ...v, email: undefined, form: undefined }))
+                setErrors((v) => ({ ...v, email: v.email && emailError(next), form: undefined }))
+            }}
+            onBlur={() => {
+              // 입력한 뒤 칸을 벗어나면 형식을 검사한다 (빈 칸은 버튼이 꺼져 있으니 넘어간다)
+              if (email.trim()) setErrors((v) => ({ ...v, email: emailError(email) }))
             }}
           />
           <TextField
@@ -131,7 +141,7 @@ export function LoginScreen({ onLoggedIn, onSignup, showMockHint = false }: Prop
         )}
       </div>
 
-      <BottomCTA type="submit" busy={submitting} disabled={submitting}>
+      <BottomCTA type="submit" busy={submitting} disabled={submitting || !filled}>
         {submitting ? '로그인 중…' : '로그인'}
       </BottomCTA>
     </form>

@@ -1,11 +1,19 @@
 import { useState, type FormEvent } from 'react'
 import { AuthError, signup, type LoginData } from '../api/auth'
+import { ApiError } from '../api/client'
 import { BottomCTA } from '../components/BottomCTA'
 import { Checkbox } from '../components/Checkbox'
 import { Icon } from '../components/Icon'
 import { TermsSheet } from '../components/TermsSheet'
 import { TextField } from '../components/TextField'
 import { TopBar } from '../components/TopBar'
+import {
+  PASSWORD_HINT,
+  emailError,
+  nicknameError,
+  normalizeEmail,
+  signupPasswordError,
+} from '../lib/authRules'
 import './SignupScreen.css'
 
 type Props = {
@@ -16,31 +24,43 @@ type Props = {
 type Field = 'email' | 'password' | 'confirm' | 'nickname' | 'consent' | 'form'
 type Errors = Partial<Record<Field, string>>
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-const PASSWORD_HINT = '영문과 숫자를 섞어 8자 이상'
+type Values = { email: string; password: string; confirm: string; nickname: string }
+type InputKey = keyof Values
 
-export function validateSignup(v: {
-  email: string
-  password: string
-  confirm: string
-  nickname: string
-  consent: boolean
-}): Errors {
+/** 칸 하나의 검사 결과. 규칙은 백엔드와 같은 lib/authRules 를 쓴다. */
+function fieldError(key: InputKey, v: Values): string | undefined {
+  switch (key) {
+    case 'email':
+      return emailError(v.email)
+    case 'password':
+      return signupPasswordError(v.password)
+    case 'confirm':
+      if (!v.confirm) return '비밀번호를 한 번 더 입력해 주세요'
+      return v.confirm !== v.password ? '비밀번호가 서로 달라요' : undefined
+    case 'nickname':
+      return nicknameError(v.nickname)
+  }
+}
+
+const INPUT_KEYS: InputKey[] = ['email', 'password', 'confirm', 'nickname']
+
+export function validateSignup(v: Values & { consent: boolean }): Errors {
   const e: Errors = {}
-  if (!v.email.trim()) e.email = '이메일을 입력해 주세요'
-  else if (!EMAIL_RE.test(v.email.trim())) e.email = '이메일 형식이 맞지 않아요'
-  if (v.password.length < 8 || !/[A-Za-z]/.test(v.password) || !/\d/.test(v.password))
-    e.password = `${PASSWORD_HINT}으로 입력해 주세요`
-  if (!v.confirm) e.confirm = '비밀번호를 한 번 더 입력해 주세요'
-  else if (v.confirm !== v.password) e.confirm = '비밀번호가 서로 달라요'
-  const nick = v.nickname.trim()
-  if (nick.length < 2 || nick.length > 20) e.nickname = '닉네임은 2~20자로 입력해 주세요'
+  for (const key of INPUT_KEYS) {
+    const msg = fieldError(key, v)
+    if (msg) e[key] = msg
+  }
   if (!v.consent) e.consent = '필수 동의에 체크해 주세요'
   return e
 }
 
 export function SignupScreen({ onBack, onSignedUp }: Props) {
-  const [values, setValues] = useState({ email: '', password: '', confirm: '', nickname: '' })
+  const [values, setValues] = useState<Values>({
+    email: '',
+    password: '',
+    confirm: '',
+    nickname: '',
+  })
   // 약관 시트에서 "확인"을 누른 바로 그 문서의 id. 가입 요청에 이 값을 그대로 보낸다.
   // (가입 직전에 다시 조회하면, 그 사이 새 버전이 올라왔을 때 읽은 약관과 보내는 id가 달라진다)
   const [agreedDocId, setAgreedDocId] = useState<string | null>(null)
@@ -49,9 +69,25 @@ export function SignupScreen({ onBack, onSignedUp }: Props) {
   const [termsOpen, setTermsOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
 
-  const set = (key: keyof typeof values) => (e: React.ChangeEvent<HTMLInputElement>) => {
-    setValues((v) => ({ ...v, [key]: e.target.value }))
-    if (errors[key] || errors.form) setErrors((v) => ({ ...v, [key]: undefined, form: undefined }))
+  // 네 칸이 모두 채워져야 버튼이 켜진다. 동의는 누르면 안내한다.
+  const filled = INPUT_KEYS.every((k) => values[k].trim() !== '')
+
+  const set = (key: InputKey) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    const next = { ...values, [key]: e.target.value }
+    setValues(next)
+    // 빨간 줄이 떠 있는 칸은 고치는 대로 다시 검사한다.
+    // 비밀번호를 바꾸면 확인 칸도 다시 맞춰 본다.
+    setErrors((v) => ({
+      ...v,
+      [key]: v[key] && fieldError(key, next),
+      ...(key === 'password' && v.confirm ? { confirm: fieldError('confirm', next) } : {}),
+      form: undefined,
+    }))
+  }
+
+  /** 입력한 뒤 칸을 벗어나면 그 칸을 검사한다. 빈 칸은 넘어간다. */
+  const check = (key: InputKey) => () => {
+    if (values[key].trim()) setErrors((v) => ({ ...v, [key]: fieldError(key, values) }))
   }
 
   const onSubmit = async (e: FormEvent) => {
@@ -64,7 +100,7 @@ export function SignupScreen({ onBack, onSignedUp }: Props) {
     setSubmitting(true)
     try {
       const data = await signup({
-        email: values.email.trim(),
+        email: normalizeEmail(values.email),
         password: values.password,
         nickname: values.nickname.trim(),
         agreedConsentDocumentIds: [agreedDocId],
@@ -82,7 +118,9 @@ export function SignupScreen({ onBack, onSignedUp }: Props) {
           form:
             err instanceof AuthError
               ? err.message
-              : '지금은 가입할 수 없어요. 잠시 후 다시 시도해 주세요.',
+              : err instanceof ApiError && err.serverMessage
+                ? err.serverMessage
+                : '지금은 가입할 수 없어요. 잠시 후 다시 시도해 주세요.',
         })
       }
       setSubmitting(false)
@@ -112,6 +150,7 @@ export function SignupScreen({ onBack, onSignedUp }: Props) {
             value={values.email}
             error={errors.email}
             onChange={set('email')}
+            onBlur={check('email')}
           />
           <TextField
             label="비밀번호"
@@ -122,6 +161,7 @@ export function SignupScreen({ onBack, onSignedUp }: Props) {
             error={errors.password}
             hint={PASSWORD_HINT}
             onChange={set('password')}
+            onBlur={check('password')}
           />
           <TextField
             label="비밀번호 확인"
@@ -131,16 +171,17 @@ export function SignupScreen({ onBack, onSignedUp }: Props) {
             value={values.confirm}
             error={errors.confirm}
             onChange={set('confirm')}
+            onBlur={check('confirm')}
           />
           <TextField
             label="닉네임"
             name="nickname"
             autoComplete="nickname"
-            maxLength={20}
             placeholder="2~20자"
             value={values.nickname}
             error={errors.nickname}
             onChange={set('nickname')}
+            onBlur={check('nickname')}
           />
         </div>
 
@@ -181,7 +222,7 @@ export function SignupScreen({ onBack, onSignedUp }: Props) {
         )}
       </div>
 
-      <BottomCTA type="submit" busy={submitting} disabled={submitting}>
+      <BottomCTA type="submit" busy={submitting} disabled={submitting || !filled}>
         {submitting ? '가입하는 중…' : '가입하기'}
       </BottomCTA>
 
