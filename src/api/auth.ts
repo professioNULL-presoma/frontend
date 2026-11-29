@@ -2,11 +2,11 @@ import { ApiError, request } from './client'
 import { currentMockConsentId } from './consents'
 
 /**
- * POST /auth/login — harness/docs/api.md 기준 (현재 "설계 중").
- * 응답은 공통 형식 { success, data, error } 로 감싸서 온다.
+ * POST /api/auth/login — backend dev `auth/AuthController.java` 기준.
+ * 응답은 공통 형식 { success, data, error } 로 감싸서 온다. 토큰은 1시간 유효.
  */
 export type LoginRequest = { email: string; password: string }
-export type LoginData = { accessToken: string; user: { nickname: string } }
+export type LoginData = { accessToken: string; user: { id?: string; nickname: string } }
 type Envelope<T> =
   | { success: true; data: T; error: null }
   | { success: false; data: null; error: { code: string; message: string } }
@@ -23,6 +23,22 @@ export class AuthError extends Error {
 
 const useMock = import.meta.env.VITE_USE_MOCK_API !== 'false'
 
+const FALLBACK_MESSAGE: Record<string, string> = {
+  INVALID_CREDENTIALS: '이메일 또는 비밀번호가 맞지 않아요.',
+  EMAIL_ALREADY_EXISTS: '이미 가입된 이메일이에요.',
+}
+
+/**
+ * 서버 오류를 AuthError 로 바꾼다. 서버가 보낸 code·message 를 그대로 쓰고,
+ * 본문이 없으면 상태 코드로 짐작한다. 네트워크 오류 등은 그대로 던진다.
+ */
+function toAuthError(e: unknown, codeForStatus: string, status: number): unknown {
+  if (!(e instanceof ApiError)) return e
+  const code = e.code ?? (e.status === status ? codeForStatus : undefined)
+  if (!code) return e
+  return new AuthError(code, e.serverMessage ?? FALLBACK_MESSAGE[code] ?? '입력값을 확인해 주세요.')
+}
+
 /** 목 응답에서만 통하는 예시 계정 (실제 계정 아님) */
 export const MOCK_ACCOUNT = { email: 'demo@jipsa.kr', password: 'jipsa1234' } as const
 
@@ -34,7 +50,7 @@ async function mockLogin({ email, password }: LoginRequest): Promise<Envelope<Lo
   if (email === MOCK_ACCOUNT.email && password === MOCK_ACCOUNT.password) {
     return {
       success: true,
-      data: { accessToken: 'mock-token', user: { nickname: '석현' } },
+      data: { accessToken: 'mock-token', user: { id: 'mock-user', nickname: '석현' } },
       error: null,
     }
   }
@@ -54,8 +70,8 @@ async function mockLogin({ email, password }: LoginRequest): Promise<Envelope<Lo
 }
 
 /**
- * POST /auth/signup — api.md 기준 (현재 "설계 중"). 응답 상세는 미정이라
- * 가입 후 같은 정보로 login() 을 불러 토큰을 받는다.
+ * POST /api/auth/signup — 201 과 data.userId 만 돌려준다.
+ * 그래서 가입 후 같은 정보로 login() 을 불러 토큰을 받는다.
  */
 export type SignupRequest = {
   email: string
@@ -105,10 +121,7 @@ export async function signup(body: SignupRequest): Promise<LoginData> {
         body: JSON.stringify(body),
       })
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409) {
-        throw new AuthError('EMAIL_ALREADY_EXISTS', '이미 가입된 이메일이에요.')
-      }
-      throw e
+      throw toAuthError(e, 'EMAIL_ALREADY_EXISTS', 409)
     }
   }
   if (!res.success) throw new AuthError(res.error.code, res.error.message)
@@ -127,10 +140,7 @@ export async function login(body: LoginRequest): Promise<LoginData> {
         body: JSON.stringify(body),
       })
     } catch (e) {
-      if (e instanceof ApiError && e.status === 401) {
-        throw new AuthError('INVALID_CREDENTIALS', '이메일 또는 비밀번호가 맞지 않아요.')
-      }
-      throw e
+      throw toAuthError(e, 'INVALID_CREDENTIALS', 401)
     }
   }
   if (!res.success) throw new AuthError(res.error.code, res.error.message)

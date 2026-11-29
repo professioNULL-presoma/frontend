@@ -19,7 +19,8 @@ export class ContractError extends Error {
   }
 }
 
-const useMock = import.meta.env.VITE_USE_MOCK_API !== 'false'
+// 계약서 API는 백엔드에서 아직 작업 중(feat/4, feat/5)이라 인증과 따로 켠다.
+const useMock = import.meta.env.VITE_USE_MOCK_CONTRACTS !== 'false'
 
 /** contracts.processing_status (backend feat/initial-db-schema) */
 export type ProcessingStatus =

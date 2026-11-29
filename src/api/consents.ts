@@ -1,6 +1,6 @@
 import { request } from './client'
 
-/** consent_documents.document_type (backend feat/initial-db-schema) */
+/** consent_documents.document_type (backend dev) */
 export type ConsentDocumentType =
   'SIGNUP_PRIVACY' | 'CONTRACT_PROCESSING' | 'EXPERT_SHARING' | 'RESEARCH_USE'
 
@@ -64,7 +64,7 @@ export function setMockConsentDocument(doc: ConsentDocument) {
     mockDocuments[doc.documentType] = doc
 }
 
-/** 해당 종류의 현재 시행 중인 동의 문서. 조회 API는 명세 전이라 경로는 가정. */
+/** 해당 종류의 현재 시행 중인 동의 문서. GET /api/consent-documents/{type} (backend dev). */
 export async function getConsentDocument(
   type: 'SIGNUP_PRIVACY' | 'CONTRACT_PROCESSING',
 ): Promise<ConsentDocument> {
