@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ContractError, listContracts, type ContractSummary } from '../api/contracts'
-import { Badge, type Tone } from '../components/Badge'
 import { BottomCTA } from '../components/BottomCTA'
 import { Button } from '../components/Button'
 import { Icon } from '../components/Icon'
+import { StatusBadge, statusView } from '../components/StatusBadge'
 import { TopBar } from '../components/TopBar'
 import './HistoryScreen.css'
 
@@ -24,16 +24,6 @@ type State =
 const dateFmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' })
 /** ISO → "2026.11.20" */
 export const formatDate = (iso: string) => dateFmt.format(new Date(iso)).replaceAll('-', '.')
-
-type View = { tone: Tone; label: string; sub: string; action: 'open' | 'retry' | null }
-
-function view(status: ContractSummary['processingStatus']): View {
-  if (status === 'COMPLETED')
-    return { tone: 'safe', label: '분석 완료', sub: '결과 보기', action: 'open' }
-  if (status === 'FAILED')
-    return { tone: 'warning', label: '분석 실패', sub: '다시 올려주세요', action: 'retry' }
-  return { tone: 'caution', label: '분석 중', sub: '분석하고 있어요', action: null }
-}
 
 export function HistoryScreen({
   accessToken,
@@ -128,7 +118,7 @@ export function HistoryScreen({
             </div>
             <ul className="history__list">
               {state.contracts.map((c) => {
-                const v = view(c.processingStatus)
+                const v = statusView(c.processingStatus)
                 const title = c.title ?? '제목 없는 계약서'
                 const content = (
                   <>
@@ -141,7 +131,7 @@ export function HistoryScreen({
                         {formatDate(c.createdAt)} · {v.sub}
                       </span>
                     </span>
-                    <Badge tone={v.tone}>{v.label}</Badge>
+                    <StatusBadge status={c.processingStatus} />
                   </>
                 )
                 return (

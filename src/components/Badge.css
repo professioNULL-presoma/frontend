@@ -10,7 +10,7 @@
 }
 .badge--warning {
   background: var(--color-red-50);
-  color: var(--color-red-500);
+  color: var(--color-red-text);
 }
 .badge--caution {
   background: var(--color-orange-50);
@@ -19,4 +19,12 @@
 .badge--safe {
   background: var(--color-green-50);
   color: var(--color-green-500);
+}
+.badge--neutral {
+  background: var(--color-grey-100);
+  color: var(--color-grey-700);
+}
+.badge--progress {
+  background: var(--color-blue-50);
+  color: var(--color-blue-600);
 }
