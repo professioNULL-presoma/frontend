@@ -45,7 +45,7 @@ describe('SignupScreen consent document id', () => {
 
     await vi.waitFor(() => expect(onSignedUp).toHaveBeenCalledOnce())
     expect(vi.mocked(signup).mock.calls[0]?.[0]).toMatchObject({
-      agreedConsentDocumentIds: ['doc-v1'],
+      consentDocumentIds: ['doc-v1'],
     })
     // 가입 버튼을 누를 때 약관을 다시 조회하지 않는다
     expect(lookup).toHaveBeenCalledTimes(1)
