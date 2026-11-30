@@ -54,6 +54,16 @@ const mockDocuments: Record<'SIGNUP_PRIVACY' | 'CONTRACT_PROCESSING', ConsentDoc
   },
 }
 
+/** 목 응답에서 지금 시행 중인 문서 id. 목 회원가입이 백엔드처럼 이 id만 받는다. */
+export const currentMockConsentId = (type: 'SIGNUP_PRIVACY' | 'CONTRACT_PROCESSING') =>
+  mockDocuments[type].id
+
+/** 테스트용: 목 응답의 문서를 새 버전으로 바꾼다 */
+export function setMockConsentDocument(doc: ConsentDocument) {
+  if (doc.documentType === 'SIGNUP_PRIVACY' || doc.documentType === 'CONTRACT_PROCESSING')
+    mockDocuments[doc.documentType] = doc
+}
+
 /** 해당 종류의 현재 시행 중인 동의 문서. 조회 API는 명세 전이라 경로는 가정. */
 export async function getConsentDocument(
   type: 'SIGNUP_PRIVACY' | 'CONTRACT_PROCESSING',

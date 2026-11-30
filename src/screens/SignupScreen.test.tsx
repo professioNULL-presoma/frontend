@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MOCK_ACCOUNT } from '../api/auth'
+import { getConsentDocument, setMockConsentDocument } from '../api/consents'
 import { SignupScreen, validateSignup } from './SignupScreen'
 
 const fill = async (email: string) => {
@@ -36,6 +37,28 @@ describe('validateSignup', () => {
 })
 
 describe('SignupScreen', () => {
+  it('unchecks consent and asks again when the terms change after confirming', async () => {
+    const original = await getConsentDocument('SIGNUP_PRIVACY')
+    render(<SignupScreen onBack={() => {}} onSignedUp={() => {}} />)
+    await fill('changed@jipsa.kr')
+    await agree()
+    // 확인한 뒤 서버에 새 버전 약관이 올라온다
+    setMockConsentDocument({ ...original, id: 'new-version-id', version: 'v0.2' })
+    try {
+      await userEvent.click(screen.getByRole('button', { name: '가입하기' }))
+      expect(
+        await screen.findByText(
+          '약관이 새로 바뀌었어요. 내용을 다시 확인하고 동의해 주세요',
+          {},
+          { timeout: 3000 },
+        ),
+      ).toBeInTheDocument()
+      expect(screen.getByRole('checkbox', { name: /개인정보 수집·이용 동의/ })).not.toBeChecked()
+    } finally {
+      setMockConsentDocument(original)
+    }
+  })
+
   it('requires consent, then signs up and logs in', async () => {
     const onSignedUp = vi.fn()
     render(<SignupScreen onBack={() => {}} onSignedUp={onSignedUp} />)

@@ -1,4 +1,5 @@
 import { ApiError, request } from './client'
+import { currentMockConsentId } from './consents'
 
 /**
  * POST /auth/login — harness/docs/api.md 기준 (현재 "설계 중").
@@ -64,8 +65,22 @@ export type SignupRequest = {
   agreedConsentDocumentIds: string[]
 }
 
-async function mockSignup({ email }: SignupRequest): Promise<Envelope<{ userId: string }>> {
+async function mockSignup({
+  email,
+  agreedConsentDocumentIds,
+}: SignupRequest): Promise<Envelope<{ userId: string }>> {
   await new Promise((r) => setTimeout(r, 500))
+  // 백엔드처럼 지금 시행 중인 가입 약관 id 하나만 받는다
+  if (
+    agreedConsentDocumentIds.length !== 1 ||
+    agreedConsentDocumentIds[0] !== currentMockConsentId('SIGNUP_PRIVACY')
+  ) {
+    return {
+      success: false,
+      data: null,
+      error: { code: 'INVALID_CONSENT', message: '현재 시행 중인 가입 동의 문서를 확인해 주세요.' },
+    }
+  }
   if (email.toLowerCase() === MOCK_ACCOUNT.email) {
     return {
       success: false,

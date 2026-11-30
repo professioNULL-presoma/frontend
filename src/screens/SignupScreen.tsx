@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from 'react'
 import { AuthError, signup, type LoginData } from '../api/auth'
-import { getConsentDocument } from '../api/consents'
 import { BottomCTA } from '../components/BottomCTA'
 import { Checkbox } from '../components/Checkbox'
 import { Icon } from '../components/Icon'
@@ -42,7 +41,10 @@ export function validateSignup(v: {
 
 export function SignupScreen({ onBack, onSignedUp }: Props) {
   const [values, setValues] = useState({ email: '', password: '', confirm: '', nickname: '' })
-  const [consent, setConsent] = useState(false)
+  // 약관 시트에서 "확인"을 누른 바로 그 문서의 id. 가입 요청에 이 값을 그대로 보낸다.
+  // (가입 직전에 다시 조회하면, 그 사이 새 버전이 올라왔을 때 읽은 약관과 보내는 id가 달라진다)
+  const [agreedDocId, setAgreedDocId] = useState<string | null>(null)
+  const consent = agreedDocId !== null
   const [errors, setErrors] = useState<Errors>({})
   const [termsOpen, setTermsOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -57,21 +59,24 @@ export function SignupScreen({ onBack, onSignedUp }: Props) {
     if (submitting) return
     const found = validateSignup({ ...values, consent })
     setErrors(found)
-    if (Object.keys(found).length > 0) return
+    if (Object.keys(found).length > 0 || !agreedDocId) return
 
     setSubmitting(true)
     try {
-      const doc = await getConsentDocument('SIGNUP_PRIVACY')
       const data = await signup({
         email: values.email.trim(),
         password: values.password,
         nickname: values.nickname.trim(),
-        agreedConsentDocumentIds: [doc.id],
+        agreedConsentDocumentIds: [agreedDocId],
       })
       onSignedUp(data)
     } catch (err) {
       if (err instanceof AuthError && err.code === 'EMAIL_ALREADY_EXISTS') {
         setErrors({ email: err.message })
+      } else if (err instanceof AuthError && err.code === 'INVALID_CONSENT') {
+        // 확인한 뒤 약관이 새 버전으로 바뀐 경우: 체크를 풀고 다시 읽게 한다
+        setAgreedDocId(null)
+        setErrors({ consent: '약관이 새로 바뀌었어요. 내용을 다시 확인하고 동의해 주세요' })
       } else {
         setErrors({
           form:
@@ -148,7 +153,7 @@ export function SignupScreen({ onBack, onSignedUp }: Props) {
               onChange={(e) => {
                 // 체크는 약관을 열어 "확인"을 눌러야 되고, 해제는 바로 된다
                 if (e.target.checked) setTermsOpen(true)
-                else setConsent(false)
+                else setAgreedDocId(null)
               }}
             />
             <span className="t-body-2">개인정보 수집·이용 동의 (필수)</span>
@@ -184,8 +189,8 @@ export function SignupScreen({ onBack, onSignedUp }: Props) {
         type={termsOpen ? 'SIGNUP_PRIVACY' : null}
         onClose={() => setTermsOpen(false)}
         agreeLabel="확인"
-        onAgree={() => {
-          setConsent(true)
+        onAgree={(doc) => {
+          setAgreedDocId(doc.id)
           setErrors((v) => ({ ...v, consent: undefined }))
           setTermsOpen(false)
         }}
