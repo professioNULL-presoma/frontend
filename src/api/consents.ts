@@ -19,7 +19,17 @@ type Envelope<T> =
   | { success: true; data: T; error: null }
   | { success: false; data: null; error: { code: string; message: string } }
 
-const useMock = import.meta.env.VITE_USE_MOCK_API !== 'false'
+type ConsentType = 'SIGNUP_PRIVACY' | 'CONTRACT_PROCESSING'
+
+/**
+ * 약관은 그 약관을 쓰는 기능의 목 설정을 따른다.
+ * 가입 약관은 인증(VITE_USE_MOCK_API), 계약서 처리 약관은 계약서 기능(VITE_USE_MOCK_CONTRACTS).
+ * (인증만 실서버에 붙여도 업로드 화면의 약관은 목으로 열린다)
+ */
+const isMockFor = (type: ConsentType) =>
+  (type === 'SIGNUP_PRIVACY'
+    ? import.meta.env.VITE_USE_MOCK_API
+    : import.meta.env.VITE_USE_MOCK_CONTRACTS) !== 'false'
 
 // ⚠️ 목 응답용 자리표시 문구. 실제 약관이 아니며 법무 검토를 거친 문서로 교체해야 한다.
 const PLACEHOLDER_NOTICE = '※ 화면 확인용 예시 문구예요. 실제 약관은 서비스 공개 전에 교체돼요.\n\n'
@@ -69,7 +79,7 @@ export async function getConsentDocument(
   type: 'SIGNUP_PRIVACY' | 'CONTRACT_PROCESSING',
 ): Promise<ConsentDocument> {
   let res: Envelope<ConsentDocument>
-  if (useMock) {
+  if (isMockFor(type)) {
     await new Promise((r) => setTimeout(r, 300))
     res = { success: true, data: mockDocuments[type], error: null }
   } else {
