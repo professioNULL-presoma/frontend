@@ -11,6 +11,8 @@ type Props = {
   accessToken: string
   nickname?: string
   onOpen: (contract: ContractSummary) => void
+  /** 분석 중·다시 찍기 계약서 → 05 진행 화면 */
+  onTrack: (contract: ContractSummary) => void
   onNew: () => void
   onLogout: () => void
   onUnauthorized: () => void
@@ -29,6 +31,7 @@ export function HistoryScreen({
   accessToken,
   nickname,
   onOpen,
+  onTrack,
   onNew,
   onLogout,
   onUnauthorized,
@@ -136,17 +139,19 @@ export function HistoryScreen({
                 )
                 return (
                   <li key={c.id}>
-                    {v.action ? (
-                      <button
-                        type="button"
-                        className="history__row"
-                        onClick={() => (v.action === 'open' ? onOpen(c) : onNew())}
-                      >
-                        {content}
-                      </button>
-                    ) : (
-                      <div className="history__row history__row--static">{content}</div>
-                    )}
+                    <button
+                      type="button"
+                      className="history__row"
+                      onClick={() =>
+                        v.action === 'open'
+                          ? onOpen(c)
+                          : v.action === 'track'
+                            ? onTrack(c)
+                            : onNew()
+                      }
+                    >
+                      {content}
+                    </button>
                   </li>
                 )
               })}

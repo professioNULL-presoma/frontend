@@ -69,6 +69,24 @@ const mockContracts: ContractSummary[] = [
 /** 테스트용: 목 저장소를 비우거나 채운다 */
 export function setMockContracts(list: ContractSummary[]) {
   mockContracts.splice(0, mockContracts.length, ...list)
+  mockStartedAt.clear()
+}
+
+// 목 응답에서 방금 올린 계약서는 시간이 지나면 단계가 넘어간다 (실제로는 서버가 바꾼다)
+const mockStartedAt = new Map<string, number>()
+const MOCK_STEPS: [afterMs: number, status: ProcessingStatus][] = [
+  [9000, 'COMPLETED'],
+  [6000, 'REVIEWING'],
+  [3500, 'EXTRACTING'],
+  [1000, 'OCR_PROCESSING'],
+]
+function advanceMockContracts(now = Date.now()) {
+  for (const c of mockContracts) {
+    const started = mockStartedAt.get(c.id)
+    if (started === undefined) continue
+    const step = MOCK_STEPS.find(([after]) => now - started >= after)
+    if (step) c.processingStatus = step[1]
+  }
 }
 
 /** 목 응답 기준. 실제 제한은 백엔드와 맞춰야 한다. */
@@ -95,9 +113,10 @@ async function mockUpload(files: File[]): Promise<Envelope<UploadResult>> {
   mockContracts.unshift({
     id: contractId,
     title: null,
-    processingStatus: 'REVIEWING',
+    processingStatus: 'UPLOADED',
     createdAt: new Date().toISOString(),
   })
+  mockStartedAt.set(contractId, Date.now())
   return { success: true, data: { contractId, status: 'PROCESSING' }, error: null }
 }
 
@@ -130,7 +149,8 @@ export async function listContracts(accessToken: string): Promise<ContractSummar
   let res: Envelope<ContractSummary[]>
   if (useMock) {
     await new Promise((r) => setTimeout(r, 500))
-    res = { success: true, data: [...mockContracts], error: null }
+    advanceMockContracts()
+    res = { success: true, data: mockContracts.map((c) => ({ ...c })), error: null }
   } else {
     try {
       res = await request<Envelope<ContractSummary[]>>('/contracts', {
@@ -145,4 +165,22 @@ export async function listContracts(accessToken: string): Promise<ContractSummar
   }
   if (!res.success) throw new ContractError(res.error.code, res.error.message)
   return res.data
+}
+
+/** 분석이 끝나서 더 기다릴 필요가 없는 상태 */
+export const isSettled = (s: ProcessingStatus) =>
+  s === 'COMPLETED' || s === 'FAILED' || s === 'RETAKE_REQUIRED'
+
+/**
+ * 계약서 하나의 현재 상태.
+ * 명세(harness docs/api.md)에 계약서 하나만 조회하는 API가 없어서 GET /contracts 목록에서 찾는다.
+ * 백엔드에 단건 조회가 생기면 이 함수만 바꾸면 된다.
+ */
+export async function getContractStatus(
+  contractId: string,
+  accessToken: string,
+): Promise<ContractSummary> {
+  const found = (await listContracts(accessToken)).find((c) => c.id === contractId)
+  if (!found) throw new ContractError('CONTRACT_NOT_FOUND', '계약서를 찾을 수 없어요.')
+  return found
 }

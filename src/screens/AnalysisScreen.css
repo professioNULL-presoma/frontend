@@ -1,0 +1,146 @@
+.analysis {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  background: var(--color-white);
+}
+@media (min-width: 1024px) {
+  .analysis {
+    min-height: calc(100dvh - 112px);
+  }
+}
+.analysis__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-7);
+  padding: var(--space-2) var(--space-6) var(--space-7);
+}
+.analysis__headline {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.analysis__headline h2 {
+  margin: 0;
+}
+.analysis__secondary {
+  margin: 0;
+  color: var(--color-grey-700);
+}
+.analysis__muted {
+  margin: 0;
+  color: var(--color-grey-600);
+}
+
+/* 05 진행 단계 */
+.analysis__steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: var(--space-5);
+  border-radius: var(--radius-xl);
+  background: var(--color-grey-50);
+  list-style: none;
+}
+.analysis__step {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--color-grey-500);
+}
+.analysis__step--done,
+.analysis__step--current {
+  color: var(--color-grey-900);
+}
+.analysis__step-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-full);
+  background: var(--color-grey-200);
+  color: var(--color-grey-600);
+  font-size: 13px;
+  font-weight: 600;
+}
+.analysis__step--done .analysis__step-mark {
+  background: var(--color-blue-500);
+  color: var(--color-white);
+}
+.analysis__step--current .analysis__step-mark {
+  background: var(--color-blue-50);
+  color: var(--color-blue-600);
+}
+.analysis__step--current .analysis__step-mark svg {
+  animation: analysis-spin 1s linear infinite;
+}
+@keyframes analysis-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .analysis__step--current .analysis__step-mark svg {
+    animation: none;
+  }
+}
+
+.analysis__error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+.analysis__error p {
+  margin: 0;
+}
+
+/* 05-1 다시 찍기 · 실패 */
+.analysis__hero {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: var(--radius-full);
+}
+.analysis__hero--caution {
+  background: var(--color-orange-50);
+  color: var(--color-orange-text);
+}
+.analysis__hero--warning {
+  background: var(--color-red-50);
+  color: var(--color-red-text);
+}
+.analysis__tips {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: var(--space-4) var(--space-5) 18px;
+  border-radius: var(--radius-xl);
+  background: var(--color-grey-50);
+}
+.analysis__tips h3 {
+  margin: 0;
+}
+.analysis__tips ul {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.analysis__tips li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  color: var(--color-grey-700);
+}
+.analysis__tips li svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--color-blue-500);
+}

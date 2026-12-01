@@ -32,18 +32,18 @@ describe('StatusBadge', () => {
     expect(container.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
   })
 
-  it('lets the user act only when there is something to do', () => {
+  it('opens results, tracks progress and retake, and re-uploads failures', () => {
     expect(statusView('COMPLETED').action).toBe('open')
-    expect(statusView('RETAKE_REQUIRED').action).toBe('retry')
+    expect(statusView('REVIEWING').action).toBe('track')
+    expect(statusView('RETAKE_REQUIRED').action).toBe('track')
     expect(statusView('FAILED').action).toBe('retry')
-    expect(statusView('REVIEWING').action).toBeNull()
   })
 
   it('falls back to "분석 중" for a status the frontend does not know yet', () => {
     expect(statusView('NEW_STATE' as ProcessingStatus)).toMatchObject({
       label: '분석 중',
       tone: 'progress',
-      action: null,
+      action: 'track',
     })
   })
 })
