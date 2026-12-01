@@ -10,6 +10,7 @@ import './HistoryScreen.css'
 type Props = {
   accessToken: string
   nickname?: string
+  registeredId?: string
   onOpen: (contract: ContractSummary) => void
   onNew: () => void
   onLogout: () => void
@@ -28,6 +29,7 @@ export const formatDate = (iso: string) => dateFmt.format(new Date(iso)).replace
 export function HistoryScreen({
   accessToken,
   nickname,
+  registeredId,
   onOpen,
   onNew,
   onLogout,
@@ -79,6 +81,13 @@ export function HistoryScreen({
             계약서예요
           </h2>
         </div>
+
+        {state.kind === 'ready' &&
+          state.contracts.some((contract) => contract.id === registeredId) && (
+            <p className="t-body-2" role="status">
+              계약서가 등록됐어요.
+            </p>
+          )}
 
         {state.kind === 'loading' && (
           <ul className="history__list" aria-busy="true" aria-label="내역 불러오는 중">
