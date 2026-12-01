@@ -33,10 +33,15 @@ export function App() {
   const [loginNotice, setLoginNotice] = useState<string>()
   const [registeredId, setRegisteredId] = useState<string>()
   const pendingUpload = useRef<ContractUpload | null>(null)
+  const uploadInProgress = useRef(false)
 
   useEffect(() => {
     const onHash = () => {
       const next = readRoute()
+      if (uploadInProgress.current && next !== 'upload') {
+        go('#/upload')
+        return
+      }
       if (next !== 'upload') pendingUpload.current = null
       setRoute(next)
       document.querySelector('main')?.scrollTo(0, 0)
@@ -73,6 +78,8 @@ export function App() {
     ) : route === 'upload' ? (
       <UploadScreen
         onSubmit={async (files, consentDocumentId) => {
+          if (uploadInProgress.current || readRoute() !== 'upload') return
+          uploadInProgress.current = true
           const previous = pendingUpload.current
           const upload =
             previous?.consentDocumentId === consentDocumentId &&
@@ -83,16 +90,10 @@ export function App() {
           pendingUpload.current = upload
           try {
             const { contractId } = await uploadContract(upload, session.accessToken)
-            if (pendingUpload.current === upload && readRoute() === 'upload') {
-              setRegisteredId(contractId)
-              go('#/')
-            }
+            setRegisteredId(contractId)
+            go('#/')
           } catch (e) {
-            if (
-              pendingUpload.current === upload &&
-              e instanceof ContractError &&
-              loginRequired.includes(e.code)
-            ) {
+            if (e instanceof ContractError && loginRequired.includes(e.code)) {
               setLoginNotice('로그인이 만료됐어요. 다시 로그인해 주세요.')
               logout()
               go('#/login')
@@ -100,6 +101,8 @@ export function App() {
             throw e instanceof ContractError
               ? e
               : new Error('업로드하지 못했어요. 잠시 후 다시 시도해 주세요.')
+          } finally {
+            uploadInProgress.current = false
           }
         }}
         onBack={() => go('#/')}

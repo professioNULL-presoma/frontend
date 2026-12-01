@@ -115,7 +115,7 @@ export function UploadScreen({ onBack, onSubmit }: Props) {
 
   return (
     <div className="upload">
-      <TopBar title="계약서 등록" onBack={onBack} />
+      <TopBar title="계약서 등록" onBack={onBack} backDisabled={submitting} />
 
       <div className="upload__body">
         <div className="upload__headline">
