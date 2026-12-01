@@ -15,6 +15,7 @@ const setup = () => {
   const props = {
     accessToken: 't',
     onOpen: vi.fn(),
+    onTrack: vi.fn(),
     onNew: vi.fn(),
     onLogout: vi.fn(),
     onUnauthorized: vi.fn(),
@@ -30,7 +31,8 @@ describe('HistoryScreen', () => {
 
   it('lists contracts with their status and opens completed ones', async () => {
     const done = c({})
-    setMockContracts([c({ title: null, processingStatus: 'REVIEWING' }), done])
+    const reviewing = c({ title: null, processingStatus: 'REVIEWING' })
+    setMockContracts([reviewing, done])
     const props = setup()
     await screen.findByRole('heading', { name: '내 계약서' })
     const list = screen.getByRole('list')
@@ -38,7 +40,8 @@ describe('HistoryScreen', () => {
     expect(rows[0]).toHaveTextContent('제목 없는 계약서')
     expect(rows[0]).toHaveTextContent('조건 검토 중')
     expect(rows[0]).toHaveTextContent('분석 3/3 단계예요')
-    expect(within(rows[0]!).queryByRole('button')).toBeNull()
+    await userEvent.click(within(rows[0]!).getByRole('button'))
+    expect(props.onTrack).toHaveBeenCalledWith(reviewing)
     await userEvent.click(within(rows[1]!).getByRole('button'))
     expect(props.onOpen).toHaveBeenCalledWith(done)
   })
@@ -50,11 +53,13 @@ describe('HistoryScreen', () => {
     expect(props.onNew).toHaveBeenCalledOnce()
   })
 
-  it('sends retake-required contracts to a new upload', async () => {
-    setMockContracts([c({ processingStatus: 'RETAKE_REQUIRED' })])
+  it('opens the retake guide for retake-required contracts', async () => {
+    const retake = c({ processingStatus: 'RETAKE_REQUIRED' })
+    setMockContracts([retake])
     const props = setup()
     await userEvent.click(await screen.findByRole('button', { name: /다시 찍기/ }))
-    expect(props.onNew).toHaveBeenCalledOnce()
+    expect(props.onTrack).toHaveBeenCalledWith(retake)
+    expect(props.onNew).not.toHaveBeenCalled()
   })
 
   it('shows the empty state', async () => {
