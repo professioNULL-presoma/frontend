@@ -31,7 +31,7 @@ describe('getConsentDocument mock flags', () => {
       new Response(
         JSON.stringify({
           success: true,
-          data: { id: 'srv-1', documentType: 'SIGNUP_PRIVACY' },
+          data: { items: [{ id: 'srv-1', documentType: 'SIGNUP_PRIVACY' }] },
           error: null,
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -43,6 +43,36 @@ describe('getConsentDocument mock flags', () => {
     })
     const doc = await getConsentDocument('SIGNUP_PRIVACY')
     expect(doc.id).toBe('srv-1')
-    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/consent-documents/SIGNUP_PRIVACY')
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('/api/v1/consent-documents?scope=signup')
+    expect(fetchMock.mock.calls[0]?.[1].headers).not.toHaveProperty('Authorization')
+  })
+
+  it('sends the session token and picks the processing terms from the contract list', async () => {
+    const { getConsentDocument } = await load({ VITE_USE_MOCK_CONTRACTS: 'false' })
+    const { saveSession, clearSession } = await import('./session')
+    saveSession({ accessToken: 'test-token', user: { nickname: '테스트' } })
+    try {
+      fetchMock.mockResolvedValue(
+        Response.json({
+          success: true,
+          data: {
+            items: [
+              { id: 'other', documentType: 'RESEARCH_USE' },
+              { id: 'processing', documentType: 'CONTRACT_PROCESSING' },
+            ],
+          },
+          error: null,
+        }),
+      )
+      expect((await getConsentDocument('CONTRACT_PROCESSING')).id).toBe('processing')
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/v1/consent-documents?scope=contract',
+        expect.objectContaining({
+          headers: expect.objectContaining({ Authorization: 'Bearer test-token' }),
+        }),
+      )
+    } finally {
+      clearSession()
+    }
   })
 })

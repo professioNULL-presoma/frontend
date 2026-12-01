@@ -1,4 +1,5 @@
 import { request } from './client'
+import { loadSession } from './session'
 
 /** consent_documents.document_type (backend dev) */
 export type ConsentDocumentType =
@@ -74,17 +75,20 @@ export function setMockConsentDocument(doc: ConsentDocument) {
     mockDocuments[doc.documentType] = doc
 }
 
-/** 해당 종류의 현재 시행 중인 동의 문서. GET /api/consent-documents/{type} (backend dev). */
-export async function getConsentDocument(
-  type: 'SIGNUP_PRIVACY' | 'CONTRACT_PROCESSING',
-): Promise<ConsentDocument> {
-  let res: Envelope<ConsentDocument>
+/** 현재 시행 중인 문서 중 화면에서 요청한 유형을 고른다. */
+export async function getConsentDocument(type: ConsentType): Promise<ConsentDocument> {
   if (isMockFor(type)) {
     await new Promise((r) => setTimeout(r, 300))
-    res = { success: true, data: mockDocuments[type], error: null }
-  } else {
-    res = await request<Envelope<ConsentDocument>>(`/consent-documents/${type}`)
+    return mockDocuments[type]
   }
+  const scope = type === 'SIGNUP_PRIVACY' ? 'signup' : 'contract'
+  const token = scope === 'contract' ? loadSession()?.accessToken : undefined
+  const res = await request<Envelope<{ items: ConsentDocument[] }>>(
+    `/v1/consent-documents?scope=${scope}`,
+    { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+  )
   if (!res.success) throw new Error(res.error.message)
-  return res.data
+  const document = res.data.items.find((item) => item.documentType === type)
+  if (!document) throw new Error('현재 시행 중인 동의 문서가 없어요.')
+  return document
 }
