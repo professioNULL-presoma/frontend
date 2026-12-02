@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { clearSession, loadSession, saveSession, type LoginData, type Session } from './api/auth'
-import { ContractError, uploadContract, type ContractUpload } from './api/contracts'
+import {
+  ContractError,
+  prepareContractUpload,
+  uploadContract,
+  type ContractUpload,
+  type MaskContractFiles,
+} from './api/contracts'
 import { AppShell } from './components/AppShell'
 import { ServerStatus } from './components/ServerStatus'
 import { mockAnalysisResult } from './data/analysisResult'
@@ -31,18 +37,20 @@ const go = (hash: string) => {
 const goToAnalysis = (contractId: string) =>
   go(`${ANALYSIS_PREFIX}${encodeURIComponent(contractId)}`)
 const loginRequired = ['TOKEN_EXPIRED', 'INVALID_TOKEN', 'AUTHENTICATION_REQUIRED', 'UNAUTHORIZED']
+type PendingUpload = { selectedFiles: readonly File[]; upload: ContractUpload }
+type Props = { maskContractFiles?: MaskContractFiles }
 
 // 라우터 도입 전 임시 해시 라우팅: #/login 로그인, #/signup 회원가입, #/ 내역(홈), #/upload 계약서 등록,
 // #/analysis/{id} 분석 진행·다시 찍기(05·05-1), #/result 결과
 // 로그인하지 않았으면 어느 주소로 들어와도 로그인 화면을 보여준다.
-export function App() {
+export function App({ maskContractFiles }: Props = {}) {
   // 주소 전체를 상태로 둬서 #/analysis/a → #/analysis/b 처럼 같은 화면 안에서 바뀌어도 다시 그린다
   const [hash, setHash] = useState(() => location.hash)
   const route = readRoute(hash)
   const [session, setSession] = useState<Session | null>(loadSession)
   const [loginNotice, setLoginNotice] = useState<string>()
   const [registeredId, setRegisteredId] = useState<string>()
-  const pendingUpload = useRef<ContractUpload | null>(null)
+  const pendingUpload = useRef<PendingUpload | null>(null)
   const uploadInProgress = useRef(false)
 
   useEffect(() => {
@@ -91,15 +99,20 @@ export function App() {
         onSubmit={async (files, consentDocumentId) => {
           if (uploadInProgress.current || readRoute(location.hash) !== 'upload') return
           uploadInProgress.current = true
-          const previous = pendingUpload.current
-          const upload =
-            previous?.consentDocumentId === consentDocumentId &&
-            previous.files.length === files.length &&
-            files.every((file, index) => file === previous.files[index])
-              ? previous
-              : { files, consentDocumentId, uploaded: [] }
-          pendingUpload.current = upload
           try {
+            const previous = pendingUpload.current
+            let upload: ContractUpload
+            if (
+              previous?.upload.consentDocumentId === consentDocumentId &&
+              previous.selectedFiles.length === files.length &&
+              files.every((file, index) => file === previous.selectedFiles[index])
+            ) {
+              upload = previous.upload
+            } else {
+              pendingUpload.current = null
+              upload = await prepareContractUpload(files, consentDocumentId, maskContractFiles)
+              pendingUpload.current = { selectedFiles: files, upload }
+            }
             const { contractId } = await uploadContract(upload, session.accessToken)
             setRegisteredId(contractId)
             goToAnalysis(contractId)

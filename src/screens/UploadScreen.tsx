@@ -78,11 +78,13 @@ export function UploadScreen({ onBack, onSubmit }: Props) {
   const [termsQueue, setTermsQueue] = useState<ConsentKey[]>([])
   const termsKey = termsQueue[0] ?? null
   const [submitting, setSubmitting] = useState(false)
+  const submitInProgress = useRef(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const ready = allAgreed && pages.length > 0
 
   const submit = async () => {
-    if (!ready || submitting || !consent.image) return
+    if (!ready || submitInProgress.current || !consent.image) return
+    submitInProgress.current = true
     setSubmitting(true)
     setSubmitError(null)
     try {
@@ -104,6 +106,7 @@ export function UploadScreen({ onBack, onSubmit }: Props) {
           : '업로드하지 못했어요. 잠시 후 다시 시도해 주세요.',
       )
     } finally {
+      submitInProgress.current = false
       setSubmitting(false)
     }
   }

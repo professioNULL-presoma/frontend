@@ -3,48 +3,49 @@ import {
   MAX_FILE_BYTES,
   getContractStatus,
   listContracts,
+  prepareContractUpload,
   setMockContracts,
   uploadContract,
-  type ContractUpload,
+  type MaskContractFiles,
 } from './contracts'
 
 const file = (type: string, size = 10) => new File([new Uint8Array(size)], 'page', { type })
-const upload = (...files: File[]): ContractUpload => ({
-  files,
-  consentDocumentId: 'consent-version-1',
-  uploaded: [],
-})
+const consentDocumentId = 'consent-version-1'
+const maskFixture: MaskContractFiles = async (files) =>
+  files.map((original) => new File(['masked fixture'], 'masked-page', { type: original.type }))
+const upload = async (...files: File[]) =>
+  uploadContract(await prepareContractUpload(files, consentDocumentId, maskFixture), 't')
 
 describe('uploadContract (mock)', () => {
   it('returns the ID of the newly uploaded contract', async () => {
-    await expect(uploadContract(upload(file('application/pdf')), 't')).resolves.toMatchObject({
+    await expect(upload(file('application/pdf'))).resolves.toMatchObject({
       contractId: expect.any(String),
     })
   })
 
   it('rejects unsupported file types', async () => {
-    await expect(uploadContract(upload(file('text/plain')), 't')).rejects.toMatchObject({
+    await expect(upload(file('text/plain'))).rejects.toMatchObject({
       code: 'INVALID_FILE_TYPE',
     })
   })
 
   it('rejects files over the size limit', async () => {
-    const p = uploadContract(upload(file('application/pdf', MAX_FILE_BYTES + 1)), 't')
+    const p = upload(file('application/pdf', MAX_FILE_BYTES + 1))
     await expect(p).rejects.toBeInstanceOf(ContractError)
     await expect(p).rejects.toMatchObject({ code: 'FILE_TOO_LARGE' })
   })
 
   it('rejects mixing PDF and photos', async () => {
-    await expect(
-      uploadContract(upload(file('application/pdf'), file('image/jpeg')), 't'),
-    ).rejects.toMatchObject({ code: 'INVALID_REQUEST' })
+    await expect(upload(file('application/pdf'), file('image/jpeg'))).rejects.toMatchObject({
+      code: 'INVALID_REQUEST',
+    })
   })
 })
 
 describe('listContracts (mock)', () => {
   it('lists a newly uploaded contract first, waiting for analysis', async () => {
     setMockContracts([])
-    const { contractId } = await uploadContract(upload(file('image/png')), 't')
+    const { contractId } = await upload(file('image/png'))
     const list = await listContracts('t')
     expect(list[0]).toMatchObject({ id: contractId, processingStatus: 'UPLOADED', title: null })
   })
@@ -72,7 +73,8 @@ describe('getContractStatus (mock)', () => {
   it('moves a freshly uploaded mock contract through the steps', async () => {
     vi.useFakeTimers()
     setMockContracts([])
-    const up = uploadContract(upload(file('image/jpeg')), 't')
+    const draft = await prepareContractUpload([file('image/jpeg')], consentDocumentId, maskFixture)
+    const up = uploadContract(draft, 't')
     await vi.advanceTimersByTimeAsync(800)
     const { contractId } = await up
     const statusAfter = async (ms: number) => {
@@ -110,10 +112,33 @@ describe('uploadContract (API)', () => {
     vi.unstubAllGlobals()
   })
 
-  it('only registers after all PUTs succeed and retries the unfinished file in order', async () => {
-    const first = file('image/jpeg')
-    const second = file('image/png')
-    const draft = upload(first, second)
+  it('makes no requests when masking is unavailable, fails, is partial, or returns an original', async () => {
+    const originals = [file('image/jpeg'), file('image/png')]
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const api = await loadApi()
+    const submit = async (mask?: MaskContractFiles) =>
+      api.uploadContract(await api.prepareContractUpload(originals, consentDocumentId, mask), 't')
+
+    await expect(submit()).rejects.toMatchObject({ code: 'MASKING_UNAVAILABLE' })
+    await expect(
+      submit(vi.fn().mockRejectedValue(new Error('second page failed'))),
+    ).rejects.toMatchObject({ code: 'MASKING_FAILED' })
+    await expect(submit(async () => [file('image/jpeg')])).rejects.toMatchObject({
+      code: 'MASKING_FAILED',
+    })
+    await expect(submit(async () => originals)).rejects.toMatchObject({ code: 'MASKING_FAILED' })
+    const unprepared = { maskedFiles: originals, consentDocumentId, uploaded: [] }
+    // @ts-expect-error 업로드에는 prepareContractUpload가 반환한 결과가 필요하다.
+    const unpreparedRequest = api.uploadContract(unprepared, 't')
+    await expect(unpreparedRequest).rejects.toMatchObject({ code: 'MASKING_REQUIRED' })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('signs and sends only masked files and retries the unfinished file in order', async () => {
+    const originals = [file('image/jpeg'), file('image/png')]
+    const first = new File(['first masked page'], 'masked-first.png', { type: 'image/png' })
+    const second = new File(['second masked page'], 'masked-second.png', { type: 'image/png' })
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(grant('one'))
@@ -125,6 +150,10 @@ describe('uploadContract (API)', () => {
       .mockResolvedValueOnce(Response.json({ contractId: 'contract' }, { status: 201 }))
     vi.stubGlobal('fetch', fetchMock)
     const api = await loadApi()
+    const draft = await api.prepareContractUpload(originals, consentDocumentId, async () => [
+      first,
+      second,
+    ])
 
     await expect(api.uploadContract(draft, 't')).rejects.toMatchObject({ code: 'UPLOAD_FAILED' })
     expect(fetchMock).toHaveBeenCalledTimes(4)
@@ -139,11 +168,17 @@ describe('uploadContract (API)', () => {
           displayName: first.name,
           fileType: first.type,
           fileSizeBytes: first.size,
-          consentDocumentId: 'consent-version-1',
+          consentDocumentId,
           agreed: true,
         }),
       }),
     )
+    expect(fetchMock).toHaveBeenNthCalledWith(2, 'https://s3.example/one?signature=test', {
+      method: 'PUT',
+      headers: { 'If-None-Match': '*' },
+      body: first,
+      credentials: 'omit',
+    })
     expect(fetchMock).toHaveBeenNthCalledWith(6, 'https://s3.example/two?signature=test', {
       method: 'PUT',
       headers: { 'If-None-Match': '*' },
@@ -161,14 +196,13 @@ describe('uploadContract (API)', () => {
             { uploadId: 'one', objectUrl: 'https://s3.example/one', uploadOrder: 1 },
             { uploadId: 'two', objectUrl: 'https://s3.example/two', uploadOrder: 2 },
           ],
-          consentDocumentIds: ['consent-version-1'],
+          consentDocumentIds: [consentDocumentId],
         }),
       }),
     )
   })
 
   it('keeps the registration payload for retries and discards expired grants', async () => {
-    const draft = upload(file('application/pdf'))
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(grant('one'))
@@ -179,6 +213,11 @@ describe('uploadContract (API)', () => {
       )
     vi.stubGlobal('fetch', fetchMock)
     const api = await loadApi()
+    const draft = await api.prepareContractUpload(
+      [file('application/pdf')],
+      consentDocumentId,
+      maskFixture,
+    )
 
     await expect(api.uploadContract(draft, 't')).rejects.toThrow('connection lost')
     await expect(api.uploadContract(draft, 't')).rejects.toMatchObject({

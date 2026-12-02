@@ -7,10 +7,41 @@ import { ContractError, getContractStatus, listContracts, uploadContract } from 
 vi.mock('./api/contracts', { spy: true })
 vi.mock('./components/ServerStatus', () => ({ ServerStatus: () => null }))
 
+beforeEach(() => {
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+  saveSession({ accessToken: 'test-token', user: { nickname: '테스트' } })
+  history.replaceState(null, '', '#/')
+  history.pushState(null, '', '#/upload')
+})
+
 afterEach(() => {
   sessionStorage.clear()
   history.replaceState(null, '', '#/')
   vi.restoreAllMocks()
+})
+
+async function selectContract(user: ReturnType<typeof userEvent.setup>) {
+  await user.upload(
+    screen.getByTestId('file-input'),
+    new File(['original fixture'], 'test.pdf', { type: 'application/pdf' }),
+  )
+  await user.click(screen.getByRole('checkbox', { name: '모두 동의하기' }))
+  await user.click(await screen.findByRole('button', { name: '확인' }))
+  await screen.findByRole('dialog', { name: '계약서 이미지 처리 동의' })
+  await user.click(await screen.findByRole('button', { name: '확인' }))
+}
+
+it('blocks submission with a message when the app has no masking implementation', async () => {
+  const submit = vi.mocked(uploadContract).mockClear()
+  render(<App />)
+  const user = userEvent.setup()
+  await selectContract(user)
+  await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    '개인정보 가리기 기능을 준비 중이에요.',
+  )
+  expect(submit).not.toHaveBeenCalled()
+  expect(location.hash).toBe('#/upload')
 })
 
 it('keeps one upload active across browser back, then opens analysis after a successful retry', async () => {
@@ -34,29 +65,21 @@ it('keeps one upload active across browser back, then opens analysis after a suc
   }
   vi.mocked(getContractStatus).mockResolvedValue(summary)
   vi.mocked(listContracts).mockResolvedValueOnce([summary])
-  vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
-  saveSession({ accessToken: 'test-token', user: { nickname: '테스트' } })
-  history.replaceState(null, '', '#/')
-  history.pushState(null, '', '#/upload')
-  render(<App />)
+  const masked = new File(['masked fixture'], 'masked.pdf', { type: 'application/pdf' })
+  const mask = vi.fn(async () => [masked])
+  render(<App maskContractFiles={mask} />)
   Object.defineProperty(screen.getByRole('main'), 'scrollTo', { value: vi.fn() })
 
   const user = userEvent.setup()
-  await user.upload(
-    screen.getByTestId('file-input'),
-    new File(['pdf'], 'test.pdf', { type: 'application/pdf' }),
-  )
-  await user.click(screen.getByRole('checkbox', { name: '모두 동의하기' }))
-  await user.click(await screen.findByRole('button', { name: '확인' }))
-  await screen.findByRole('dialog', { name: '계약서 이미지 처리 동의' })
-  await user.click(await screen.findByRole('button', { name: '확인' }))
+  await selectContract(user)
 
   const button = screen.getByRole('button', { name: '분석 시작하기' })
   act(() => {
     button.click()
     button.click()
   })
-  expect(submit).toHaveBeenCalledOnce()
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce())
+  expect(submit.mock.calls[0]?.[0].maskedFiles).toEqual([masked])
   expect(screen.getByRole('button', { name: '뒤로 가기' })).toBeDisabled()
 
   await act(async () => {
@@ -78,6 +101,7 @@ it('keeps one upload active across browser back, then opens analysis after a suc
   expect(location.hash).toBe('#/analysis/contract-1')
   expect(getContractStatus).toHaveBeenCalledWith(contract.contractId, 'test-token')
   expect(submit).toHaveBeenCalledTimes(2)
+  expect(mask).toHaveBeenCalledOnce()
   expect(submit.mock.calls[1]?.[0]).toBe(submit.mock.calls[0]?.[0])
   await user.click(screen.getByRole('button', { name: '내역에서 기다리기' }))
   await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('계약서가 등록됐어요.'))

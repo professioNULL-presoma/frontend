@@ -8,10 +8,13 @@ type UploadGrant = {
   headers: Record<string, string>
 }
 type UploadedFile = { uploadId: string; objectUrl: string; uploadOrder: number }
+const preparedUpload = Symbol('preparedUpload')
+export type MaskContractFiles = (files: readonly File[]) => Promise<readonly File[]>
 export type ContractUpload = {
-  files: File[]
-  consentDocumentId: string
-  uploaded: UploadedFile[]
+  readonly [preparedUpload]: true
+  readonly maskedFiles: readonly File[]
+  readonly consentDocumentId: string
+  readonly uploaded: UploadedFile[]
 }
 type Envelope<T> =
   | { success: true; data: T; error: null }
@@ -100,7 +103,7 @@ function advanceMockContracts(now = Date.now()) {
 export const MAX_FILE_BYTES = 20_000_000
 const allowedTypes = ['image/jpeg', 'image/png', 'application/pdf']
 
-function validateFiles(files: File[]) {
+function validateFiles(files: readonly File[]) {
   if (files.length === 0 || files.some((file) => file.size === 0)) {
     throw new ContractError('INVALID_REQUEST', '비어 있지 않은 계약서 파일을 선택해 주세요.')
   }
@@ -113,6 +116,33 @@ function validateFiles(files: File[]) {
   if (files.some((file) => file.size > MAX_FILE_BYTES)) {
     throw new ContractError('FILE_TOO_LARGE', '파일 한 건당 20MB까지 올릴 수 있어요.')
   }
+}
+
+export async function prepareContractUpload(
+  files: readonly File[],
+  consentDocumentId: string,
+  maskContractFiles?: MaskContractFiles,
+): Promise<ContractUpload> {
+  if (!maskContractFiles) {
+    throw new ContractError('MASKING_UNAVAILABLE', '개인정보 가리기 기능을 준비 중이에요.')
+  }
+  validateFiles(files)
+
+  let maskedFiles: readonly File[]
+  try {
+    maskedFiles = await maskContractFiles(files)
+  } catch {
+    throw new ContractError('MASKING_FAILED', '개인정보를 가리지 못했어요. 다시 시도해 주세요.')
+  }
+  if (
+    !Array.isArray(maskedFiles) ||
+    maskedFiles.length !== files.length ||
+    maskedFiles.some((file) => !(file instanceof File) || files.includes(file))
+  ) {
+    throw new ContractError('MASKING_FAILED', '모든 파일의 개인정보 가리기를 완료해 주세요.')
+  }
+  validateFiles(maskedFiles)
+  return { [preparedUpload]: true, maskedFiles: [...maskedFiles], consentDocumentId, uploaded: [] }
 }
 
 async function mockUpload(): Promise<UploadResult> {
@@ -140,13 +170,15 @@ export async function uploadContract(
   upload: ContractUpload,
   accessToken: string,
 ): Promise<UploadResult> {
-  const { files, consentDocumentId, uploaded } = upload
-  validateFiles(files)
+  if (upload[preparedUpload] !== true) {
+    throw new ContractError('MASKING_REQUIRED', '파일의 개인정보 가리기를 먼저 완료해 주세요.')
+  }
+  const { maskedFiles, consentDocumentId, uploaded } = upload
   if (useMock) return mockUpload()
 
   try {
     // 이미 PUT이 끝난 파일은 같은 계약서 제출을 재시도할 때 다시 올리지 않는다.
-    for (const file of files.slice(uploaded.length)) {
+    for (const file of maskedFiles.slice(uploaded.length)) {
       const grant = await post<UploadGrant>('/v1/uploads', accessToken, {
         displayName: file.name,
         fileType: file.type,
