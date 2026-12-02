@@ -101,9 +101,10 @@ describe('uploadContract (API)', () => {
       { status: 201 },
     )
 
-  const loadApi = async () => {
+  const loadApi = async (mode = 'production') => {
     vi.resetModules()
     vi.stubEnv('VITE_USE_MOCK_CONTRACTS', 'false')
+    vi.stubEnv('MODE', mode)
     return import('./contracts')
   }
 
@@ -128,11 +129,51 @@ describe('uploadContract (API)', () => {
       code: 'MASKING_FAILED',
     })
     await expect(submit(async () => originals)).rejects.toMatchObject({ code: 'MASKING_FAILED' })
-    const unprepared = { maskedFiles: originals, consentDocumentId, uploaded: [] }
+    const unprepared = { filesToUpload: originals, consentDocumentId, uploaded: [] }
     // @ts-expect-error 업로드에는 prepareContractUpload가 반환한 결과가 필요하다.
     const unpreparedRequest = api.uploadContract(unprepared, 't')
     await expect(unpreparedRequest).rejects.toMatchObject({ code: 'MASKING_REQUIRED' })
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('sends the selected synthetic file in upload demo mode', async () => {
+    const selected = new File(['synthetic demo'], 'demo.pdf', { type: 'application/pdf' })
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(grant('demo'))
+      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+      .mockResolvedValueOnce(Response.json({ contractId: 'demo-contract' }, { status: 201 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const api = await loadApi('upload-demo')
+
+    const draft = await api.prepareContractUpload([selected], consentDocumentId)
+    await expect(api.uploadContract(draft, 't')).resolves.toEqual({ contractId: 'demo-contract' })
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      '/api/v1/uploads',
+      expect.objectContaining({
+        body: JSON.stringify({
+          displayName: selected.name,
+          fileType: selected.type,
+          fileSizeBytes: selected.size,
+          consentDocumentId,
+          agreed: true,
+        }),
+      }),
+    )
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      'https://s3.example/demo?signature=test',
+      expect.objectContaining({
+        method: 'PUT',
+        body: selected,
+      }),
+    )
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      3,
+      '/api/v1/contracts',
+      expect.objectContaining({ method: 'POST' }),
+    )
   })
 
   it('signs and sends only masked files and retries the unfinished file in order', async () => {

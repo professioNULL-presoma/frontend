@@ -12,7 +12,7 @@ const preparedUpload = Symbol('preparedUpload')
 export type MaskContractFiles = (files: readonly File[]) => Promise<readonly File[]>
 export type ContractUpload = {
   readonly [preparedUpload]: true
-  readonly maskedFiles: readonly File[]
+  readonly filesToUpload: readonly File[]
   readonly consentDocumentId: string
   readonly uploaded: UploadedFile[]
 }
@@ -32,6 +32,7 @@ export class ContractError extends Error {
 
 // 계약서 연동은 인증과 별도로 전환한다.
 const useMock = import.meta.env.VITE_USE_MOCK_CONTRACTS !== 'false'
+export const isUploadDemo = import.meta.env.MODE === 'upload-demo'
 
 /**
  * contracts.processing_status. backend V1 마이그레이션의 6종 +
@@ -118,11 +119,27 @@ function validateFiles(files: readonly File[]) {
   }
 }
 
+function createPreparedUpload(
+  filesToUpload: readonly File[],
+  consentDocumentId: string,
+): ContractUpload {
+  return {
+    [preparedUpload]: true,
+    filesToUpload: [...filesToUpload],
+    consentDocumentId,
+    uploaded: [],
+  }
+}
+
 export async function prepareContractUpload(
   files: readonly File[],
   consentDocumentId: string,
   maskContractFiles?: MaskContractFiles,
 ): Promise<ContractUpload> {
+  if (isUploadDemo) {
+    validateFiles(files)
+    return createPreparedUpload(files, consentDocumentId)
+  }
   if (!maskContractFiles) {
     throw new ContractError('MASKING_UNAVAILABLE', '개인정보 가리기 기능을 준비 중이에요.')
   }
@@ -142,7 +159,7 @@ export async function prepareContractUpload(
     throw new ContractError('MASKING_FAILED', '모든 파일의 개인정보 가리기를 완료해 주세요.')
   }
   validateFiles(maskedFiles)
-  return { [preparedUpload]: true, maskedFiles: [...maskedFiles], consentDocumentId, uploaded: [] }
+  return createPreparedUpload(maskedFiles, consentDocumentId)
 }
 
 async function mockUpload(): Promise<UploadResult> {
@@ -173,12 +190,12 @@ export async function uploadContract(
   if (upload[preparedUpload] !== true) {
     throw new ContractError('MASKING_REQUIRED', '파일의 개인정보 가리기를 먼저 완료해 주세요.')
   }
-  const { maskedFiles, consentDocumentId, uploaded } = upload
+  const { filesToUpload, consentDocumentId, uploaded } = upload
   if (useMock) return mockUpload()
 
   try {
     // 이미 PUT이 끝난 파일은 같은 계약서 제출을 재시도할 때 다시 올리지 않는다.
-    for (const file of maskedFiles.slice(uploaded.length)) {
+    for (const file of filesToUpload.slice(uploaded.length)) {
       const grant = await post<UploadGrant>('/v1/uploads', accessToken, {
         displayName: file.name,
         fileType: file.type,

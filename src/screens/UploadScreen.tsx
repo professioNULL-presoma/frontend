@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
-import { ContractError } from '../api/contracts'
+import { ContractError, isUploadDemo } from '../api/contracts'
 import { BottomCTA } from '../components/BottomCTA'
 import { Checkbox } from '../components/Checkbox'
 import { Icon } from '../components/Icon'
@@ -124,7 +124,9 @@ export function UploadScreen({ onBack, onSubmit }: Props) {
         <div className="upload__headline">
           <h2 className="t-h3">계약서를 찍어주세요</h2>
           <p className="t-body-2 upload__secondary">
-            모든 페이지를 올리면 특약까지 빠짐없이 읽어요.
+            {isUploadDemo
+              ? '데모에서는 선택한 파일이 그대로 업로드돼요. 가상 계약서만 선택해 주세요.'
+              : '모든 페이지를 올리면 특약까지 빠짐없이 읽어요.'}
           </p>
         </div>
 
@@ -255,7 +257,9 @@ export function UploadScreen({ onBack, onSubmit }: Props) {
                 />
                 <span className="upload__consent-text">
                   <span className="t-body-2">{c.title}</span>
-                  <span className="t-body-3 upload__muted">{c.sub}</span>
+                  <span className="t-body-3 upload__muted">
+                    {isUploadDemo && c.key === 'image' ? '가상 계약서 업로드에 동의해요' : c.sub}
+                  </span>
                 </span>
               </label>
               <button

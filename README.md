@@ -63,7 +63,12 @@ src/
 - 백엔드에 CORS 설정이 없어서 개발 중에는 Vite 프록시를 씁니다. 화면에서 `/api/*` 로 요청하면 `VITE_API_TARGET` 서버의 `/*` 로 전달됩니다. (예: `/api/health` → `/health`)
 - 서버 주소는 `.env.local` 에만 둡니다. 이 파일은 커밋되지 않습니다.
 - 개발 모드에서는 화면 구석에 서버 연결 상태가 표시됩니다.
-- 현재 사용 가능한 API는 `GET /health` 하나입니다.
+
+### 개발 서버 업로드 데모
+
+가상 계약서로 화면에서 파일 선택부터 개발 서버의 계약 등록까지 확인할 때 `npm run build -- --mode upload-demo`로 빌드합니다.
+빌드 환경에 `VITE_USE_MOCK_API=false`, `VITE_USE_MOCK_CONTRACTS=false`, `VITE_API_BASE_URL=/api`를 설정합니다.
+이 빌드에서는 선택한 파일을 그대로 올립니다. 기본 빌드에서는 마스킹 결과가 준비되어야 업로드할 수 있습니다.
 
 ## 디자인 규칙
 

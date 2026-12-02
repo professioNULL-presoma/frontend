@@ -79,7 +79,7 @@ it('keeps one upload active across browser back, then opens analysis after a suc
     button.click()
   })
   await waitFor(() => expect(submit).toHaveBeenCalledOnce())
-  expect(submit.mock.calls[0]?.[0].maskedFiles).toEqual([masked])
+  expect(submit.mock.calls[0]?.[0].filesToUpload).toEqual([masked])
   expect(screen.getByRole('button', { name: '뒤로 가기' })).toBeDisabled()
 
   await act(async () => {
