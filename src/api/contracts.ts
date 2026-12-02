@@ -1,10 +1,21 @@
 import { ApiError, request } from './client'
 
-/**
- * POST /contracts — harness/docs/api.md 기준 (현재 "설계 중").
- * multipart/form-data, 필드 `file`. 여러 페이지는 같은 필드명으로 순서대로 붙인다(명세 확정 필요).
- */
-export type UploadResult = { contractId: string; status: 'PROCESSING' }
+type UploadResult = { contractId: string }
+type UploadGrant = {
+  uploadId: string
+  uploadUrl: string
+  objectUrl: string
+  headers: Record<string, string>
+}
+type UploadedFile = { uploadId: string; objectUrl: string; uploadOrder: number }
+const preparedUpload = Symbol('preparedUpload')
+export type MaskContractFiles = (files: readonly File[]) => Promise<readonly File[]>
+export type ContractUpload = {
+  readonly [preparedUpload]: true
+  readonly filesToUpload: readonly File[]
+  readonly consentDocumentId: string
+  readonly uploaded: UploadedFile[]
+}
 type Envelope<T> =
   | { success: true; data: T; error: null }
   | { success: false; data: null; error: { code: string; message: string } }
@@ -19,8 +30,9 @@ export class ContractError extends Error {
   }
 }
 
-// 계약서 API는 백엔드에서 아직 작업 중(feat/4, feat/5)이라 인증과 따로 켠다.
+// 계약서 연동은 인증과 별도로 전환한다.
 const useMock = import.meta.env.VITE_USE_MOCK_CONTRACTS !== 'false'
+export const isUploadDemo = import.meta.env.MODE === 'upload-demo'
 
 /**
  * contracts.processing_status. backend V1 마이그레이션의 6종 +
@@ -89,26 +101,69 @@ function advanceMockContracts(now = Date.now()) {
   }
 }
 
-/** 목 응답 기준. 실제 제한은 백엔드와 맞춰야 한다. */
-export const MAX_TOTAL_BYTES = 20 * 1024 * 1024
-const isAllowed = (f: File) => f.type.startsWith('image/') || f.type === 'application/pdf'
+export const MAX_FILE_BYTES = 20_000_000
+const allowedTypes = ['image/jpeg', 'image/png', 'application/pdf']
 
-async function mockUpload(files: File[]): Promise<Envelope<UploadResult>> {
+function validateFiles(files: readonly File[]) {
+  if (files.length === 0 || files.some((file) => file.size === 0)) {
+    throw new ContractError('INVALID_REQUEST', '비어 있지 않은 계약서 파일을 선택해 주세요.')
+  }
+  if (files.some((file) => !allowedTypes.includes(file.type))) {
+    throw new ContractError('INVALID_FILE_TYPE', 'JPEG, PNG 또는 PDF 파일을 선택해 주세요.')
+  }
+  if (files.length > 1 && files.some((file) => file.type === 'application/pdf')) {
+    throw new ContractError('INVALID_REQUEST', 'PDF 한 건 또는 사진 여러 장을 올려 주세요.')
+  }
+  if (files.some((file) => file.size > MAX_FILE_BYTES)) {
+    throw new ContractError('FILE_TOO_LARGE', '파일 한 건당 20MB까지 올릴 수 있어요.')
+  }
+}
+
+function createPreparedUpload(
+  filesToUpload: readonly File[],
+  consentDocumentId: string,
+): ContractUpload {
+  return {
+    [preparedUpload]: true,
+    filesToUpload: [...filesToUpload],
+    consentDocumentId,
+    uploaded: [],
+  }
+}
+
+export async function prepareContractUpload(
+  files: readonly File[],
+  consentDocumentId: string,
+  maskContractFiles?: MaskContractFiles,
+): Promise<ContractUpload> {
+  if (isUploadDemo) {
+    validateFiles(files)
+    return createPreparedUpload(files, consentDocumentId)
+  }
+  if (!maskContractFiles) {
+    throw new ContractError('MASKING_UNAVAILABLE', '개인정보 가리기 기능을 준비 중이에요.')
+  }
+  validateFiles(files)
+
+  let maskedFiles: readonly File[]
+  try {
+    maskedFiles = await maskContractFiles(files)
+  } catch {
+    throw new ContractError('MASKING_FAILED', '개인정보를 가리지 못했어요. 다시 시도해 주세요.')
+  }
+  if (
+    !Array.isArray(maskedFiles) ||
+    maskedFiles.length !== files.length ||
+    maskedFiles.some((file) => !(file instanceof File) || files.includes(file))
+  ) {
+    throw new ContractError('MASKING_FAILED', '모든 파일의 개인정보 가리기를 완료해 주세요.')
+  }
+  validateFiles(maskedFiles)
+  return createPreparedUpload(maskedFiles, consentDocumentId)
+}
+
+async function mockUpload(): Promise<UploadResult> {
   await new Promise((r) => setTimeout(r, 800))
-  if (!files.every(isAllowed)) {
-    return {
-      success: false,
-      data: null,
-      error: { code: 'INVALID_FILE_TYPE', message: '사진이나 PDF만 올릴 수 있어요.' },
-    }
-  }
-  if (files.reduce((sum, f) => sum + f.size, 0) > MAX_TOTAL_BYTES) {
-    return {
-      success: false,
-      data: null,
-      error: { code: 'FILE_TOO_LARGE', message: '파일이 너무 커요. 20MB 이하로 올려주세요.' },
-    }
-  }
   const contractId = crypto.randomUUID()
   mockContracts.unshift({
     id: contractId,
@@ -117,31 +172,65 @@ async function mockUpload(files: File[]): Promise<Envelope<UploadResult>> {
     createdAt: new Date().toISOString(),
   })
   mockStartedAt.set(contractId, Date.now())
-  return { success: true, data: { contractId, status: 'PROCESSING' }, error: null }
+  return { contractId }
 }
 
-export async function uploadContract(files: File[], accessToken: string): Promise<UploadResult> {
-  let res: Envelope<UploadResult>
-  if (useMock) {
-    res = await mockUpload(files)
-  } else {
-    const body = new FormData()
-    files.forEach((f) => body.append('file', f))
-    try {
-      res = await request<Envelope<UploadResult>>('/contracts', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${accessToken}` },
-        body,
-      })
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 401) {
-        throw new ContractError('UNAUTHORIZED', '로그인이 만료됐어요. 다시 로그인해 주세요.')
-      }
-      throw e
-    }
+function post<T>(path: string, accessToken: string, body: unknown) {
+  return request<T>(path, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+export async function uploadContract(
+  upload: ContractUpload,
+  accessToken: string,
+): Promise<UploadResult> {
+  if (upload[preparedUpload] !== true) {
+    throw new ContractError('MASKING_REQUIRED', '파일의 개인정보 가리기를 먼저 완료해 주세요.')
   }
-  if (!res.success) throw new ContractError(res.error.code, res.error.message)
-  return res.data
+  const { filesToUpload, consentDocumentId, uploaded } = upload
+  if (useMock) return mockUpload()
+
+  try {
+    // 이미 PUT이 끝난 파일은 같은 계약서 제출을 재시도할 때 다시 올리지 않는다.
+    for (const file of filesToUpload.slice(uploaded.length)) {
+      const grant = await post<UploadGrant>('/v1/uploads', accessToken, {
+        displayName: file.name,
+        fileType: file.type,
+        fileSizeBytes: file.size,
+        consentDocumentId,
+        agreed: true,
+      })
+      const response = await fetch(grant.uploadUrl, {
+        method: 'PUT',
+        headers: grant.headers,
+        body: file,
+        credentials: 'omit',
+      })
+      if (!response.ok)
+        throw new ContractError('UPLOAD_FAILED', '파일을 올리지 못했어요. 다시 시도해 주세요.')
+      uploaded.push({
+        uploadId: grant.uploadId,
+        objectUrl: grant.objectUrl,
+        uploadOrder: uploaded.length + 1,
+      })
+    }
+    return await post<UploadResult>('/v1/contracts', accessToken, {
+      title: '원룸 계약서',
+      files: uploaded,
+      consentDocumentIds: [consentDocumentId],
+    })
+  } catch (e) {
+    if (!(e instanceof ApiError)) throw e
+    const code = e.code ?? (e.status === 401 ? 'UNAUTHORIZED' : 'UPLOAD_FAILED')
+    if (code === 'UPLOAD_EXPIRED' || code === 'UPLOAD_NOT_READY') uploaded.length = 0
+    throw new ContractError(
+      code,
+      e.serverMessage ?? '계약서를 등록하지 못했어요. 다시 시도해 주세요.',
+    )
+  }
 }
 
 /** GET /contracts — 내 계약서 목록, 최신순 */

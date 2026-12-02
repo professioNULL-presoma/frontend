@@ -1,5 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { ContractError } from '../api/contracts'
+import { getConsentDocument, setMockConsentDocument } from '../api/consents'
 import { UploadScreen } from './UploadScreen'
 
 /** 모두 동의하기 → 약관 시트가 차례로 열리고 각각 확인 */
@@ -31,7 +33,7 @@ describe('UploadScreen', () => {
     expect(cta).toBeEnabled()
 
     await userEvent.click(cta)
-    expect(onSubmit).toHaveBeenCalledWith([file])
+    expect(onSubmit).toHaveBeenCalledWith([file], '00000000-0000-4000-8000-0000000000a2')
   })
 
   it('removes an uploaded page', async () => {
@@ -75,5 +77,26 @@ describe('UploadScreen', () => {
     reject(new Error('파일이 너무 커요. 20MB 이하로 올려주세요.'))
     expect(await screen.findByRole('alert')).toHaveTextContent('파일이 너무 커요')
     expect(screen.getByRole('button', { name: '분석 시작하기' })).toBeEnabled()
+  })
+
+  it('keeps the selected PDF and uses the new document after re-consent', async () => {
+    const original = await getConsentDocument('CONTRACT_PROCESSING')
+    const onSubmit = vi
+      .fn()
+      .mockRejectedValueOnce(new ContractError('CONSENT_VERSION_CHANGED', '재동의'))
+    const file = pdf()
+    render(<UploadScreen onSubmit={onSubmit} />)
+    await agreeAll()
+    await userEvent.upload(screen.getByTestId('file-input'), file)
+    setMockConsentDocument({ ...original, id: 'new-consent', version: 'v0.2' })
+    try {
+      await userEvent.click(screen.getByRole('button', { name: '분석 시작하기' }))
+      await screen.findByText(/v0.2/)
+      await userEvent.click(screen.getByRole('button', { name: '확인' }))
+      await userEvent.click(screen.getByRole('button', { name: '분석 시작하기' }))
+      expect(onSubmit).toHaveBeenLastCalledWith([file], 'new-consent')
+    } finally {
+      setMockConsentDocument(original)
+    }
   })
 })

@@ -9,6 +9,7 @@ import './LoginScreen.css'
 type Props = {
   onLoggedIn: (data: LoginData) => void
   onSignup?: () => void
+  notice?: string
   /** 목 응답일 때 예시 계정 안내를 보여준다 */
   showMockHint?: boolean
 }
@@ -26,7 +27,7 @@ function validate(email: string, password: string): Errors {
   return e
 }
 
-export function LoginScreen({ onLoggedIn, onSignup, showMockHint = false }: Props) {
+export function LoginScreen({ onLoggedIn, onSignup, notice, showMockHint = false }: Props) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -69,6 +70,11 @@ export function LoginScreen({ onLoggedIn, onSignup, showMockHint = false }: Prop
         </div>
 
         <div className="login__fields">
+          {notice && (
+            <p role="status" className="t-body-2">
+              {notice}
+            </p>
+          )}
           <TextField
             label="이메일"
             type="email"
