@@ -1,0 +1,237 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  ContractError,
+  getContractStatus,
+  isSettled,
+  type ProcessingStatus,
+} from '../api/contracts'
+import { BottomCTA } from '../components/BottomCTA'
+import { Button } from '../components/Button'
+import { Icon } from '../components/Icon'
+import { TopBar } from '../components/TopBar'
+import './AnalysisScreen.css'
+
+type Props = {
+  contractId: string
+  accessToken: string
+  /** 분석이 끝나면 결과 화면으로 */
+  onCompleted: (contractId: string) => void
+  /** 다시 찍기·다시 올리기 → 업로드 화면 */
+  onRetake: () => void
+  /** 내역으로 */
+  onHome: () => void
+  onUnauthorized: () => void
+}
+
+/** 상태를 다시 물어보는 간격 */
+export const POLL_MS = 3000
+
+type State =
+  | { kind: 'loading' }
+  | { kind: 'progress'; status: ProcessingStatus }
+  | { kind: 'retake' }
+  | { kind: 'failed' }
+  | { kind: 'error'; message: string }
+
+/** 05 진행 단계. 서버 상태(processing_status)와 1:1로 맞춘다. */
+const STEPS: { status: ProcessingStatus; label: string; doing: string }[] = [
+  { status: 'OCR_PROCESSING', label: '글자 읽기', doing: '사진에서 글자를 읽고 있어요' },
+  { status: 'EXTRACTING', label: '항목 정리', doing: '보증금·월세 같은 항목을 찾고 있어요' },
+  { status: 'REVIEWING', label: '조건 검토', doing: '불리한 조건이 없는지 살펴보고 있어요' },
+]
+
+/** 지금 몇 번째 단계인지. 대기 중(UPLOADED)은 -1, 모르는 상태 값은 첫 단계로 본다. */
+const stepIndex = (s: ProcessingStatus) =>
+  s === 'UPLOADED'
+    ? -1
+    : Math.max(
+        0,
+        STEPS.findIndex((x) => x.status === s),
+      )
+
+const RETAKE_TIPS = [
+  '밝은 곳에서 그림자 없이 찍어요',
+  '종이를 평평하게 펴고 네 모서리가 다 보이게 찍어요',
+  '흔들리지 않게 가까이에서 찍어요',
+  '모든 페이지를 순서대로 다시 올려요',
+]
+
+/** 05 분석 진행 중 · 05-1 다시 찍기 안내 · 분석 실패 */
+export function AnalysisScreen({
+  contractId,
+  accessToken,
+  onCompleted,
+  onRetake,
+  onHome,
+  onUnauthorized,
+}: Props) {
+  const [state, setState] = useState<State>({ kind: 'loading' })
+  const [attempt, setAttempt] = useState(0)
+  // 콜백이 바뀌어도 폴링을 다시 시작하지 않게 최신 값만 들고 있는다
+  const handlers = useRef({ onCompleted, onUnauthorized })
+  useEffect(() => {
+    handlers.current = { onCompleted, onUnauthorized }
+  })
+
+  useEffect(() => {
+    let cancelled = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+
+    const poll = async () => {
+      try {
+        const { processingStatus: status } = await getContractStatus(contractId, accessToken)
+        if (cancelled) return
+        if (status === 'COMPLETED') return handlers.current.onCompleted(contractId)
+        if (status === 'RETAKE_REQUIRED') return setState({ kind: 'retake' })
+        if (status === 'FAILED') return setState({ kind: 'failed' })
+        setState({ kind: 'progress', status })
+        if (!isSettled(status)) timer = setTimeout(() => void poll(), POLL_MS)
+      } catch (e) {
+        if (cancelled) return
+        if (e instanceof ContractError && e.code === 'UNAUTHORIZED')
+          return handlers.current.onUnauthorized()
+        setState({
+          kind: 'error',
+          message:
+            e instanceof ContractError && e.code === 'CONTRACT_NOT_FOUND'
+              ? '계약서를 찾을 수 없어요.'
+              : '분석 상태를 불러오지 못했어요.',
+        })
+      }
+    }
+
+    void poll()
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [contractId, accessToken, attempt])
+
+  const retry = useCallback(() => {
+    setState({ kind: 'loading' })
+    setAttempt((n) => n + 1)
+  }, [])
+
+  if (state.kind === 'retake') {
+    return (
+      <div className="analysis">
+        <TopBar title="다시 찍기" onBack={onHome} />
+        <div className="analysis__body">
+          <span className="analysis__hero analysis__hero--caution" aria-hidden="true">
+            <Icon name="camera" size={32} />
+          </span>
+          <div className="analysis__headline">
+            <h2 className="t-h3">
+              글자가 잘 안 보여서
+              <br />
+              다시 찍어 주세요
+            </h2>
+            <p className="t-body-2 analysis__secondary">
+              흐리거나 가려진 부분이 있으면 조건을 정확히 읽을 수 없어요.
+            </p>
+          </div>
+          <section className="analysis__tips" aria-labelledby="retake-tips-title">
+            <h3 id="retake-tips-title" className="t-label-m">
+              이렇게 찍어 주세요
+            </h3>
+            <ul>
+              {RETAKE_TIPS.map((t) => (
+                <li key={t} className="t-body-2">
+                  <Icon name="check" size={20} strokeWidth={2} />
+                  {t}
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+        <BottomCTA onClick={onRetake}>다시 찍어서 올리기</BottomCTA>
+      </div>
+    )
+  }
+
+  if (state.kind === 'failed') {
+    return (
+      <div className="analysis">
+        <TopBar title="분석 결과" onBack={onHome} />
+        <div className="analysis__body" role="alert">
+          <span className="analysis__hero analysis__hero--warning" aria-hidden="true">
+            <Icon name="warn" size={32} />
+          </span>
+          <div className="analysis__headline">
+            <h2 className="t-h3">분석하지 못했어요</h2>
+            <p className="t-body-2 analysis__secondary">
+              잠시 후 계약서를 다시 올려 주세요.
+              <br />
+              계속 안 되면 다른 사진으로 시도해 보세요.
+            </p>
+          </div>
+        </div>
+        <BottomCTA onClick={onRetake}>다시 올리기</BottomCTA>
+      </div>
+    )
+  }
+
+  const current = state.kind === 'progress' ? stepIndex(state.status) : -1
+  const doing = STEPS[current]?.doing ?? '곧 분석을 시작해요'
+
+  return (
+    <div className="analysis">
+      <TopBar title="분석 중" onBack={onHome} />
+      <div className="analysis__body">
+        <div className="analysis__headline">
+          <h2 className="t-h3">
+            계약서를 꼼꼼히
+            <br />
+            읽고 있어요
+          </h2>
+          <p className="t-body-2 analysis__secondary">
+            보통 1~2분 걸려요. 화면을 나가도 분석은 계속돼요.
+          </p>
+        </div>
+
+        {state.kind === 'error' ? (
+          <div className="analysis__error" role="alert">
+            <p className="t-title-2">{state.message}</p>
+            <Button variant="secondary" size="m" onClick={retry}>
+              다시 시도
+            </Button>
+          </div>
+        ) : (
+          <ol className="analysis__steps" aria-busy={state.kind === 'loading'}>
+            {STEPS.map((step, i) => {
+              const status = i < current ? 'done' : i === current ? 'current' : 'todo'
+              return (
+                <li
+                  key={step.status}
+                  className={`analysis__step analysis__step--${status}`}
+                  aria-current={status === 'current' ? 'step' : undefined}
+                >
+                  <span className="analysis__step-mark" aria-hidden="true">
+                    {status === 'done' ? (
+                      <Icon name="check" size={16} strokeWidth={2.5} />
+                    ) : status === 'current' ? (
+                      <Icon name="loader" size={16} strokeWidth={2.5} />
+                    ) : (
+                      <span className="tabular">{i + 1}</span>
+                    )}
+                  </span>
+                  <span className="t-title-2">{step.label}</span>
+                  <span className="sr-only">
+                    {status === 'done' ? '완료' : status === 'current' ? '진행 중' : '대기'}
+                  </span>
+                </li>
+              )
+            })}
+          </ol>
+        )}
+
+        {state.kind !== 'error' && (
+          <p className="t-body-3 analysis__muted" aria-live="polite">
+            {doing}
+          </p>
+        )}
+      </div>
+      <BottomCTA onClick={onHome}>내역에서 기다리기</BottomCTA>
+    </div>
+  )
+}

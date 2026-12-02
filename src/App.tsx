@@ -4,13 +4,14 @@ import { ContractError, uploadContract, type ContractUpload } from './api/contra
 import { AppShell } from './components/AppShell'
 import { ServerStatus } from './components/ServerStatus'
 import { mockAnalysisResult } from './data/analysisResult'
+import { AnalysisScreen } from './screens/AnalysisScreen'
 import { HistoryScreen } from './screens/HistoryScreen'
 import { LoginScreen } from './screens/LoginScreen'
 import { SignupScreen } from './screens/SignupScreen'
 import { ResultScreen } from './screens/ResultScreen'
 import { UploadScreen } from './screens/UploadScreen'
 
-type Route = 'login' | 'signup' | 'history' | 'upload' | 'result'
+type Route = 'login' | 'signup' | 'history' | 'upload' | 'result' | 'analysis'
 
 const routes: Record<string, Route> = {
   '#/login': 'login',
@@ -18,17 +19,26 @@ const routes: Record<string, Route> = {
   '#/upload': 'upload',
   '#/result': 'result',
 }
-const readRoute = (): Route => routes[location.hash] ?? 'history'
+const ANALYSIS_PREFIX = '#/analysis/'
+const readRoute = (hash: string): Route =>
+  hash.startsWith(ANALYSIS_PREFIX) ? 'analysis' : (routes[hash] ?? 'history')
+/** #/analysis/{contractId} 의 id */
+const readContractId = (hash: string) => decodeURIComponent(hash.slice(ANALYSIS_PREFIX.length))
 
 const go = (hash: string) => {
   location.hash = hash
 }
+const goToAnalysis = (contractId: string) =>
+  go(`${ANALYSIS_PREFIX}${encodeURIComponent(contractId)}`)
 const loginRequired = ['TOKEN_EXPIRED', 'INVALID_TOKEN', 'AUTHENTICATION_REQUIRED', 'UNAUTHORIZED']
 
-// 라우터 도입 전 임시 해시 라우팅: #/login 로그인, #/signup 회원가입, #/ 내역(홈), #/upload 계약서 등록, #/result 결과
+// 라우터 도입 전 임시 해시 라우팅: #/login 로그인, #/signup 회원가입, #/ 내역(홈), #/upload 계약서 등록,
+// #/analysis/{id} 분석 진행·다시 찍기(05·05-1), #/result 결과
 // 로그인하지 않았으면 어느 주소로 들어와도 로그인 화면을 보여준다.
 export function App() {
-  const [route, setRoute] = useState<Route>(readRoute)
+  // 주소 전체를 상태로 둬서 #/analysis/a → #/analysis/b 처럼 같은 화면 안에서 바뀌어도 다시 그린다
+  const [hash, setHash] = useState(() => location.hash)
+  const route = readRoute(hash)
   const [session, setSession] = useState<Session | null>(loadSession)
   const [loginNotice, setLoginNotice] = useState<string>()
   const [registeredId, setRegisteredId] = useState<string>()
@@ -37,13 +47,14 @@ export function App() {
 
   useEffect(() => {
     const onHash = () => {
-      const next = readRoute()
+      const nextHash = location.hash
+      const next = readRoute(nextHash)
       if (uploadInProgress.current && next !== 'upload') {
         go('#/upload')
         return
       }
       if (next !== 'upload') pendingUpload.current = null
-      setRoute(next)
+      setHash(nextHash)
       document.querySelector('main')?.scrollTo(0, 0)
       window.scrollTo(0, 0)
     }
@@ -78,7 +89,7 @@ export function App() {
     ) : route === 'upload' ? (
       <UploadScreen
         onSubmit={async (files, consentDocumentId) => {
-          if (uploadInProgress.current || readRoute() !== 'upload') return
+          if (uploadInProgress.current || readRoute(location.hash) !== 'upload') return
           uploadInProgress.current = true
           const previous = pendingUpload.current
           const upload =
@@ -91,7 +102,7 @@ export function App() {
           try {
             const { contractId } = await uploadContract(upload, session.accessToken)
             setRegisteredId(contractId)
-            go('#/')
+            goToAnalysis(contractId)
           } catch (e) {
             if (e instanceof ContractError && loginRequired.includes(e.code)) {
               setLoginNotice('로그인이 만료됐어요. 다시 로그인해 주세요.')
@@ -114,11 +125,23 @@ export function App() {
         registeredId={registeredId}
         // TODO: 분석 결과 API(GET /contracts/{id}/analysis) 연결 전까지 결과는 목데이터
         onOpen={() => go('#/result')}
+        onTrack={(contract) => goToAnalysis(contract.id)}
         onNew={() => {
           setRegisteredId(undefined)
           go('#/upload')
         }}
         onLogout={logout}
+        onUnauthorized={logout}
+      />
+    ) : route === 'analysis' ? (
+      <AnalysisScreen
+        key={readContractId(hash)}
+        contractId={readContractId(hash)}
+        accessToken={session.accessToken}
+        // TODO: 분석 결과 API(GET /contracts/{id}/analysis) 연결 전까지 결과는 목데이터
+        onCompleted={() => go('#/result')}
+        onRetake={() => go('#/upload')}
+        onHome={() => go('#/')}
         onUnauthorized={logout}
       />
     ) : (

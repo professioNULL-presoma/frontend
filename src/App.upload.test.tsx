@@ -2,7 +2,7 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { App } from './App'
 import { saveSession } from './api/auth'
-import { ContractError, listContracts, uploadContract } from './api/contracts'
+import { ContractError, getContractStatus, listContracts, uploadContract } from './api/contracts'
 
 vi.mock('./api/contracts', { spy: true })
 vi.mock('./components/ServerStatus', () => ({ ServerStatus: () => null }))
@@ -13,7 +13,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-it('keeps one upload active across repeated submit and browser back, then allows retry', async () => {
+it('keeps one upload active across browser back, then opens analysis after a successful retry', async () => {
   let rejectUpload!: (error: Error) => void
   const contract = { contractId: 'contract-1' }
   const submit = vi.mocked(uploadContract)
@@ -26,14 +26,14 @@ it('keeps one upload active across repeated submit and browser back, then allows
         }),
     )
     .mockResolvedValueOnce(contract)
-  vi.mocked(listContracts).mockResolvedValueOnce([
-    {
-      id: contract.contractId,
-      title: '가상 계약서',
-      processingStatus: 'UPLOADED',
-      createdAt: '2026-12-01T00:00:00Z',
-    },
-  ])
+  const summary = {
+    id: contract.contractId,
+    title: '가상 계약서',
+    processingStatus: 'UPLOADED' as const,
+    createdAt: '2026-12-01T00:00:00Z',
+  }
+  vi.mocked(getContractStatus).mockResolvedValue(summary)
+  vi.mocked(listContracts).mockResolvedValueOnce([summary])
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
   saveSession({ accessToken: 'test-token', user: { nickname: '테스트' } })
   history.replaceState(null, '', '#/')
@@ -74,7 +74,11 @@ it('keeps one upload active across repeated submit and browser back, then allows
   expect(await screen.findByRole('alert')).toHaveTextContent('다시 시도해 주세요.')
   expect(screen.getByRole('button', { name: '뒤로 가기' })).toBeEnabled()
   await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
-  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('계약서가 등록됐어요.'))
+  await screen.findByRole('heading', { name: '분석 중' })
+  expect(location.hash).toBe('#/analysis/contract-1')
+  expect(getContractStatus).toHaveBeenCalledWith(contract.contractId, 'test-token')
   expect(submit).toHaveBeenCalledTimes(2)
   expect(submit.mock.calls[1]?.[0]).toBe(submit.mock.calls[0]?.[0])
+  await user.click(screen.getByRole('button', { name: '내역에서 기다리기' }))
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('계약서가 등록됐어요.'))
 })
