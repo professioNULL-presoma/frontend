@@ -1,6 +1,12 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { clearSession, loadSession, saveSession, type LoginData, type Session } from './api/auth'
-import { ContractError, uploadContract } from './api/contracts'
+import {
+  ContractError,
+  prepareContractUpload,
+  uploadContract,
+  type ContractUpload,
+  type MaskContractFiles,
+} from './api/contracts'
 import { AppShell } from './components/AppShell'
 import { ServerStatus } from './components/ServerStatus'
 import { mockAnalysisResult } from './data/analysisResult'
@@ -28,19 +34,35 @@ const readContractId = (hash: string) => decodeURIComponent(hash.slice(ANALYSIS_
 const go = (hash: string) => {
   location.hash = hash
 }
+const goToAnalysis = (contractId: string) =>
+  go(`${ANALYSIS_PREFIX}${encodeURIComponent(contractId)}`)
+const loginRequired = ['TOKEN_EXPIRED', 'INVALID_TOKEN', 'AUTHENTICATION_REQUIRED', 'UNAUTHORIZED']
+type PendingUpload = { selectedFiles: readonly File[]; upload: ContractUpload }
+type Props = { maskContractFiles?: MaskContractFiles }
 
 // 라우터 도입 전 임시 해시 라우팅: #/login 로그인, #/signup 회원가입, #/ 내역(홈), #/upload 계약서 등록,
 // #/analysis/{id} 분석 진행·다시 찍기(05·05-1), #/result 결과
 // 로그인하지 않았으면 어느 주소로 들어와도 로그인 화면을 보여준다.
-export function App() {
+export function App({ maskContractFiles }: Props = {}) {
   // 주소 전체를 상태로 둬서 #/analysis/a → #/analysis/b 처럼 같은 화면 안에서 바뀌어도 다시 그린다
   const [hash, setHash] = useState(() => location.hash)
   const route = readRoute(hash)
   const [session, setSession] = useState<Session | null>(loadSession)
+  const [loginNotice, setLoginNotice] = useState<string>()
+  const [registeredId, setRegisteredId] = useState<string>()
+  const pendingUpload = useRef<PendingUpload | null>(null)
+  const uploadInProgress = useRef(false)
 
   useEffect(() => {
     const onHash = () => {
-      setHash(location.hash)
+      const nextHash = location.hash
+      const next = readRoute(nextHash)
+      if (uploadInProgress.current && next !== 'upload') {
+        go('#/upload')
+        return
+      }
+      if (next !== 'upload') pendingUpload.current = null
+      setHash(nextHash)
       document.querySelector('main')?.scrollTo(0, 0)
       window.scrollTo(0, 0)
     }
@@ -49,11 +71,14 @@ export function App() {
   }, [])
 
   const logout = useCallback(() => {
+    pendingUpload.current = null
+    setRegisteredId(undefined)
     clearSession()
     setSession(null)
   }, [])
 
   const onAuthed = (data: LoginData) => {
+    setLoginNotice(undefined)
     saveSession(data)
     setSession(loadSession())
     go('#/')
@@ -65,6 +90,7 @@ export function App() {
     ) : !session || route === 'login' ? (
       <LoginScreen
         showMockHint={import.meta.env.VITE_USE_MOCK_API !== 'false'}
+        notice={loginNotice}
         onLoggedIn={onAuthed}
         onSignup={() => go('#/signup')}
       />
@@ -75,19 +101,38 @@ export function App() {
           logout()
           go('#/login')
         }}
-        onSubmit={async (files) => {
-          let contractId: string
+        onSubmit={async (files, consentDocumentId) => {
+          if (uploadInProgress.current || readRoute(location.hash) !== 'upload') return
+          uploadInProgress.current = true
           try {
-            ;({ contractId } = await uploadContract(files, session.accessToken))
+            const previous = pendingUpload.current
+            let upload: ContractUpload
+            if (
+              previous?.upload.consentDocumentId === consentDocumentId &&
+              previous.selectedFiles.length === files.length &&
+              files.every((file, index) => file === previous.selectedFiles[index])
+            ) {
+              upload = previous.upload
+            } else {
+              pendingUpload.current = null
+              upload = await prepareContractUpload(files, consentDocumentId, maskContractFiles)
+              pendingUpload.current = { selectedFiles: files, upload }
+            }
+            const { contractId } = await uploadContract(upload, session.accessToken)
+            setRegisteredId(contractId)
+            goToAnalysis(contractId)
           } catch (e) {
-            if (e instanceof ContractError && e.code === 'UNAUTHORIZED') logout()
-            // 서버가 준 안내 문구만 그대로 보여주고, 네트워크·서버 오류는 사용자용 문구로 바꾼다
+            if (e instanceof ContractError && loginRequired.includes(e.code)) {
+              setLoginNotice('로그인이 만료됐어요. 다시 로그인해 주세요.')
+              logout()
+              go('#/login')
+            }
             throw e instanceof ContractError
               ? e
               : new Error('업로드하지 못했어요. 잠시 후 다시 시도해 주세요.')
+          } finally {
+            uploadInProgress.current = false
           }
-          // 분석은 서버에서 비동기로 진행된다 → 05 진행 화면에서 상태를 본다
-          go(`${ANALYSIS_PREFIX}${encodeURIComponent(contractId)}`)
         }}
         onBack={() => go('#/')}
       />
@@ -95,10 +140,14 @@ export function App() {
       <HistoryScreen
         accessToken={session.accessToken}
         nickname={session.nickname}
+        registeredId={registeredId}
         // TODO: 분석 결과 API(GET /contracts/{id}/analysis) 연결 전까지 결과는 목데이터
         onOpen={() => go('#/result')}
-        onTrack={(c) => go(`${ANALYSIS_PREFIX}${encodeURIComponent(c.id)}`)}
-        onNew={() => go('#/upload')}
+        onTrack={(contract) => goToAnalysis(contract.id)}
+        onNew={() => {
+          setRegisteredId(undefined)
+          go('#/upload')
+        }}
         onLogout={logout}
         onUnauthorized={logout}
       />

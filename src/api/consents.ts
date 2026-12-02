@@ -75,7 +75,10 @@ export function setMockConsentDocument(doc: ConsentDocument) {
 }
 
 /** 현재 시행 중인 문서 중 화면에서 요청한 유형을 고른다. */
-export async function getConsentDocument(type: ConsentType, accessToken?: string): Promise<ConsentDocument> {
+export async function getConsentDocument(
+  type: ConsentType,
+  accessToken?: string,
+): Promise<ConsentDocument> {
   if (isMockFor(type)) {
     await new Promise((r) => setTimeout(r, 300))
     return mockDocuments[type]
