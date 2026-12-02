@@ -36,13 +36,14 @@ const tips = [
 
 type Props = {
   onBack?: () => void
+  onLoginRequired?: () => void
   /** 실패하면 Error 를 던진다. message 가 화면에 그대로 보인다. */
   onSubmit: (files: File[]) => Promise<void> | void
 }
 
 let seq = 0
 
-export function UploadScreen({ onBack, onSubmit }: Props) {
+export function UploadScreen({ onBack, onLoginRequired, onSubmit }: Props) {
   const [pages, setPages] = useState<Page[]>([])
   const [consent, setConsent] = useState<Record<ConsentKey, boolean>>({
     privacy: false,
@@ -262,6 +263,7 @@ export function UploadScreen({ onBack, onSubmit }: Props) {
         {submitting ? '올리는 중…' : '분석 시작하기'}
       </BottomCTA>
       <TermsSheet
+        onLoginRequired={onLoginRequired}
         type={termsKey ? termsOf[termsKey] : null}
         onClose={() => setTermsQueue([])}
         agreeLabel="확인"

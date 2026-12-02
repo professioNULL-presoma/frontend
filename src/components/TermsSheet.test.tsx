@@ -1,5 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import * as consents from '../api/consents'
+import { ApiError } from '../api/client'
 import { TermsSheet } from './TermsSheet'
 
 describe('TermsSheet', () => {
@@ -13,6 +15,29 @@ describe('TermsSheet', () => {
     expect(onAgree).toHaveBeenCalledWith(
       expect.objectContaining({ documentType: 'SIGNUP_PRIVACY' }),
     )
+  })
+
+  it('offers login instead of consent when the contract token has expired', async () => {
+    const onLoginRequired = vi.fn()
+    const lookup = vi
+      .spyOn(consents, 'getConsentDocument')
+      .mockRejectedValue(new ApiError(401, 'expired'))
+    try {
+      render(
+        <TermsSheet
+          type="CONTRACT_PROCESSING"
+          onClose={() => {}}
+          onAgree={vi.fn()}
+          onLoginRequired={onLoginRequired}
+        />,
+      )
+      expect(await screen.findByRole('alert')).toHaveTextContent('다시 로그인')
+      expect(screen.queryByRole('button', { name: '동의하기' })).toBeNull()
+      await userEvent.click(screen.getByRole('button', { name: '다시 로그인하기' }))
+      expect(onLoginRequired).toHaveBeenCalledOnce()
+    } finally {
+      lookup.mockRestore()
+    }
   })
 
   it('renders nothing when closed', () => {

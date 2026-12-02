@@ -1,4 +1,4 @@
-import { request } from './client'
+import { ApiError, request } from './client'
 import { loadSession } from './session'
 
 /** consent_documents.document_type (backend dev) */
@@ -83,6 +83,7 @@ export async function getConsentDocument(type: ConsentType): Promise<ConsentDocu
   }
   const scope = type === 'SIGNUP_PRIVACY' ? 'signup' : 'contract'
   const token = scope === 'contract' ? loadSession()?.accessToken : undefined
+  if (scope === 'contract' && !token) throw new ApiError(401, '로그인이 필요해요.')
   const res = await request<Envelope<{ items: ConsentDocument[] }>>(
     `/v1/consent-documents?scope=${scope}`,
     { headers: token ? { Authorization: `Bearer ${token}` } : {} },

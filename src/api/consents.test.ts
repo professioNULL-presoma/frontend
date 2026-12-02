@@ -47,6 +47,14 @@ describe('getConsentDocument mock flags', () => {
     expect(fetchMock.mock.calls[0]?.[1].headers).not.toHaveProperty('Authorization')
   })
 
+  it('requires login before requesting contract terms without a session', async () => {
+    const { getConsentDocument } = await load({ VITE_USE_MOCK_CONTRACTS: 'false' })
+    const { clearSession } = await import('./session')
+    clearSession()
+    await expect(getConsentDocument('CONTRACT_PROCESSING')).rejects.toMatchObject({ status: 401 })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('sends the session token and picks the processing terms from the contract list', async () => {
     const { getConsentDocument } = await load({ VITE_USE_MOCK_CONTRACTS: 'false' })
     const { saveSession, clearSession } = await import('./session')

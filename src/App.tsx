@@ -70,6 +70,10 @@ export function App() {
       />
     ) : route === 'upload' ? (
       <UploadScreen
+        onLoginRequired={() => {
+          logout()
+          go('#/login')
+        }}
         onSubmit={async (files) => {
           let contractId: string
           try {
