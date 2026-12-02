@@ -26,12 +26,14 @@ describe('TermsSheet', () => {
       render(
         <TermsSheet
           type="CONTRACT_PROCESSING"
+          accessToken="expired-token"
           onClose={() => {}}
           onAgree={vi.fn()}
           onLoginRequired={onLoginRequired}
         />,
       )
       expect(await screen.findByRole('alert')).toHaveTextContent('다시 로그인')
+      expect(lookup).toHaveBeenCalledWith('CONTRACT_PROCESSING', 'expired-token')
       expect(screen.queryByRole('button', { name: '동의하기' })).toBeNull()
       await userEvent.click(screen.getByRole('button', { name: '다시 로그인하기' }))
       expect(onLoginRequired).toHaveBeenCalledOnce()

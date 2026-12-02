@@ -70,6 +70,7 @@ export function App() {
       />
     ) : route === 'upload' ? (
       <UploadScreen
+        accessToken={session.accessToken}
         onLoginRequired={() => {
           logout()
           go('#/login')

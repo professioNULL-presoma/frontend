@@ -10,6 +10,7 @@ export type TermsType = 'SIGNUP_PRIVACY' | 'CONTRACT_PROCESSING'
 type Props = {
   /** null 이면 닫힘 */
   type: TermsType | null
+  accessToken?: string
   onClose: () => void
   onLoginRequired?: () => void
   /** 넘기면 하단에 "동의하기" 버튼이 생긴다 */
@@ -26,6 +27,7 @@ const dateFmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' })
 /** 동의 문서(consent_documents) 내용을 바텀시트로 보여준다. */
 export function TermsSheet({
   type,
+  accessToken,
   onClose,
   onLoginRequired,
   onAgree,
@@ -39,7 +41,7 @@ export function TermsSheet({
     // 시트를 열 때마다 해당 문서를 불러온다 (외부 데이터 동기화)
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setState({ kind: 'loading' })
-    getConsentDocument(type)
+    getConsentDocument(type, accessToken)
       .then((doc) => !cancelled && setState({ kind: 'ready', doc }))
       .catch((error: unknown) => {
         if (cancelled) return
@@ -50,7 +52,7 @@ export function TermsSheet({
     return () => {
       cancelled = true
     }
-  }, [type])
+  }, [type, accessToken])
 
   const title = state.kind === 'ready' ? state.doc.title : '약관'
 

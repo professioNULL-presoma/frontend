@@ -1,5 +1,4 @@
 import { ApiError, request } from './client'
-import { loadSession } from './session'
 
 /** consent_documents.document_type (backend dev) */
 export type ConsentDocumentType =
@@ -76,13 +75,13 @@ export function setMockConsentDocument(doc: ConsentDocument) {
 }
 
 /** 현재 시행 중인 문서 중 화면에서 요청한 유형을 고른다. */
-export async function getConsentDocument(type: ConsentType): Promise<ConsentDocument> {
+export async function getConsentDocument(type: ConsentType, accessToken?: string): Promise<ConsentDocument> {
   if (isMockFor(type)) {
     await new Promise((r) => setTimeout(r, 300))
     return mockDocuments[type]
   }
   const scope = type === 'SIGNUP_PRIVACY' ? 'signup' : 'contract'
-  const token = scope === 'contract' ? loadSession()?.accessToken : undefined
+  const token = scope === 'contract' ? accessToken : undefined
   if (scope === 'contract' && !token) throw new ApiError(401, '로그인이 필요해요.')
   const res = await request<Envelope<{ items: ConsentDocument[] }>>(
     `/v1/consent-documents?scope=${scope}`,
