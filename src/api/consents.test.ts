@@ -31,7 +31,7 @@ describe('getConsentDocument mock flags', () => {
       new Response(
         JSON.stringify({
           success: true,
-          data: { id: 'srv-1', documentType: 'SIGNUP_PRIVACY' },
+          data: { items: [{ id: 'srv-1', documentType: 'SIGNUP_PRIVACY' }] },
           error: null,
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -41,8 +41,38 @@ describe('getConsentDocument mock flags', () => {
       VITE_USE_MOCK_API: 'false',
       VITE_USE_MOCK_CONTRACTS: 'true',
     })
-    const doc = await getConsentDocument('SIGNUP_PRIVACY')
+    const doc = await getConsentDocument('SIGNUP_PRIVACY', 'unused-token')
     expect(doc.id).toBe('srv-1')
-    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/consent-documents/SIGNUP_PRIVACY')
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('/api/v1/consent-documents?scope=signup')
+    expect(fetchMock.mock.calls[0]?.[1].headers).not.toHaveProperty('Authorization')
+  })
+
+  it('requires login before requesting contract terms without a token', async () => {
+    const { getConsentDocument } = await load({ VITE_USE_MOCK_CONTRACTS: 'false' })
+    await expect(getConsentDocument('CONTRACT_PROCESSING')).rejects.toMatchObject({ status: 401 })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('sends the supplied token and picks the processing terms from the contract list', async () => {
+    const { getConsentDocument } = await load({ VITE_USE_MOCK_CONTRACTS: 'false' })
+    fetchMock.mockResolvedValue(
+      Response.json({
+        success: true,
+        data: {
+          items: [
+            { id: 'other', documentType: 'RESEARCH_USE' },
+            { id: 'processing', documentType: 'CONTRACT_PROCESSING' },
+          ],
+        },
+        error: null,
+      }),
+    )
+    expect((await getConsentDocument('CONTRACT_PROCESSING', 'test-token')).id).toBe('processing')
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/consent-documents?scope=contract',
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: 'Bearer test-token' }),
+      }),
+    )
   })
 })
