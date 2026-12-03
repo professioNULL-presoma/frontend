@@ -15,7 +15,8 @@ export class ApiError extends Error {
   }
 }
 
-type ErrorEnvelope = { success: false; error?: { code?: unknown; message?: unknown } | null }
+type ErrorFields = { code?: unknown; message?: unknown }
+type ErrorResponse = ErrorFields & { error?: ErrorFields | null }
 
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
@@ -23,10 +24,10 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { Accept: 'application/json', ...init?.headers },
   })
   if (!res.ok) {
-    // 백엔드는 4xx 에도 { success:false, data:null, error:{ code, message } } 를 보낸다
-    const body = (await res.json().catch(() => null)) as ErrorEnvelope | null
-    const code = typeof body?.error?.code === 'string' ? body.error.code : undefined
-    const message = typeof body?.error?.message === 'string' ? body.error.message : undefined
+    const body = (await res.json().catch(() => null)) as ErrorResponse | null
+    const error = body?.error ?? body
+    const code = typeof error?.code === 'string' ? error.code : undefined
+    const message = typeof error?.message === 'string' ? error.message : undefined
     throw new ApiError(
       res.status,
       `${init?.method ?? 'GET'} ${path} → ${res.status}`,

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { ContractError, isUploadDemo } from '../api/contracts'
 import { BottomCTA } from '../components/BottomCTA'
 import { Checkbox } from '../components/Checkbox'
 import { Icon } from '../components/Icon'
@@ -22,7 +23,6 @@ const consentItems = [
 ] as const
 type ConsentKey = (typeof consentItems)[number]['key']
 
-// 동의 항목 → 동의 문서 종류. uploads 테이블은 동의 문서를 하나만 받아서 백엔드와 정리가 필요하다.
 const termsOf: Record<ConsentKey, TermsType> = {
   privacy: 'SIGNUP_PRIVACY',
   image: 'CONTRACT_PROCESSING',
@@ -37,17 +37,14 @@ const tips = [
 type Props = {
   onBack?: () => void
   /** 실패하면 Error 를 던진다. message 가 화면에 그대로 보인다. */
-  onSubmit: (files: File[]) => Promise<void> | void
+  onSubmit: (files: File[], consentDocumentId: string) => Promise<void> | void
 }
 
 let seq = 0
 
 export function UploadScreen({ onBack, onSubmit }: Props) {
   const [pages, setPages] = useState<Page[]>([])
-  const [consent, setConsent] = useState<Record<ConsentKey, boolean>>({
-    privacy: false,
-    image: false,
-  })
+  const [consent, setConsent] = useState<Partial<Record<ConsentKey, string>>>({})
   const cameraRef = useRef<HTMLInputElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
@@ -81,21 +78,35 @@ export function UploadScreen({ onBack, onSubmit }: Props) {
   const [termsQueue, setTermsQueue] = useState<ConsentKey[]>([])
   const termsKey = termsQueue[0] ?? null
   const [submitting, setSubmitting] = useState(false)
+  const submitInProgress = useRef(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const ready = allAgreed && pages.length > 0
 
   const submit = async () => {
-    if (!ready || submitting) return
+    if (!ready || submitInProgress.current || !consent.image) return
+    submitInProgress.current = true
     setSubmitting(true)
     setSubmitError(null)
     try {
-      await onSubmit(pages.map((p) => p.file))
+      await onSubmit(
+        pages.map((p) => p.file),
+        consent.image,
+      )
     } catch (e) {
+      if (
+        e instanceof ContractError &&
+        ['CONSENT_VERSION_CHANGED', 'CONSENT_REQUIRED', 'INVALID_CONSENT'].includes(e.code)
+      ) {
+        setConsent((current) => ({ ...current, image: undefined }))
+        setTermsQueue(['image'])
+      }
       setSubmitError(
         e instanceof Error && e.message
           ? e.message
           : '업로드하지 못했어요. 잠시 후 다시 시도해 주세요.',
       )
+    } finally {
+      submitInProgress.current = false
       setSubmitting(false)
     }
   }
@@ -107,13 +118,15 @@ export function UploadScreen({ onBack, onSubmit }: Props) {
 
   return (
     <div className="upload">
-      <TopBar title="계약서 등록" onBack={onBack} />
+      <TopBar title="계약서 등록" onBack={onBack} backDisabled={submitting} />
 
       <div className="upload__body">
         <div className="upload__headline">
           <h2 className="t-h3">계약서를 찍어주세요</h2>
           <p className="t-body-2 upload__secondary">
-            모든 페이지를 올리면 특약까지 빠짐없이 읽어요.
+            {isUploadDemo
+              ? '데모에서는 선택한 파일이 그대로 업로드돼요. 가상 계약서만 선택해 주세요.'
+              : '모든 페이지를 올리면 특약까지 빠짐없이 읽어요.'}
           </p>
         </div>
 
@@ -135,19 +148,25 @@ export function UploadScreen({ onBack, onSubmit }: Props) {
           <button
             type="button"
             className="upload__picker"
+            disabled={submitting}
             onClick={() => cameraRef.current?.click()}
           >
             <Icon name="camera" size={28} />
             <span className="t-label-m">카메라로 찍기</span>
           </button>
-          <button type="button" className="upload__picker" onClick={() => fileRef.current?.click()}>
+          <button
+            type="button"
+            className="upload__picker"
+            disabled={submitting}
+            onClick={() => fileRef.current?.click()}
+          >
             <Icon name="file" size={28} />
             <span className="t-label-m">사진·PDF 선택</span>
           </button>
           <input
             ref={cameraRef}
             type="file"
-            accept="image/*"
+            accept="image/jpeg,image/png"
             capture="environment"
             hidden
             onChange={addFiles}
@@ -156,7 +175,7 @@ export function UploadScreen({ onBack, onSubmit }: Props) {
           <input
             ref={fileRef}
             type="file"
-            accept="image/*,application/pdf"
+            accept="image/jpeg,image/png,application/pdf"
             multiple
             hidden
             onChange={addFiles}
@@ -187,6 +206,7 @@ export function UploadScreen({ onBack, onSubmit }: Props) {
                     type="button"
                     className="upload__remove"
                     aria-label={`${i + 1}쪽 삭제`}
+                    disabled={submitting}
                     onClick={() => removePage(p.id)}
                   >
                     <Icon name="x" size={14} strokeWidth={2} />
@@ -197,6 +217,7 @@ export function UploadScreen({ onBack, onSubmit }: Props) {
                 <button
                   type="button"
                   className="upload__add"
+                  disabled={submitting}
                   onClick={() => fileRef.current?.click()}
                 >
                   <Icon name="plus" size={24} strokeWidth={2} />
@@ -207,7 +228,7 @@ export function UploadScreen({ onBack, onSubmit }: Props) {
           </section>
         )}
 
-        <fieldset className="upload__consent">
+        <fieldset className="upload__consent" disabled={submitting}>
           <legend className="sr-only">개인정보 동의</legend>
           <label className="upload__consent-row upload__consent-all">
             <Checkbox
@@ -216,7 +237,7 @@ export function UploadScreen({ onBack, onSubmit }: Props) {
               onChange={(e) => {
                 if (e.target.checked)
                   setTermsQueue(consentItems.filter((c) => !consent[c.key]).map((c) => c.key))
-                else setConsent({ privacy: false, image: false })
+                else setConsent({})
               }}
             />
             <span className="t-title-2">모두 동의하기</span>
@@ -226,17 +247,19 @@ export function UploadScreen({ onBack, onSubmit }: Props) {
             <div key={c.key} className="upload__consent-row">
               <label className="upload__consent-label">
                 <Checkbox
-                  checked={consent[c.key]}
+                  checked={Boolean(consent[c.key])}
                   aria-haspopup="dialog"
                   onChange={(e) => {
                     // 체크는 약관 확인 후에만, 해제는 바로
                     if (e.target.checked) setTermsQueue([c.key])
-                    else setConsent((v) => ({ ...v, [c.key]: false }))
+                    else setConsent((v) => ({ ...v, [c.key]: undefined }))
                   }}
                 />
                 <span className="upload__consent-text">
                   <span className="t-body-2">{c.title}</span>
-                  <span className="t-body-3 upload__muted">{c.sub}</span>
+                  <span className="t-body-3 upload__muted">
+                    {isUploadDemo && c.key === 'image' ? '가상 계약서 업로드에 동의해요' : c.sub}
+                  </span>
                 </span>
               </label>
               <button
@@ -265,8 +288,9 @@ export function UploadScreen({ onBack, onSubmit }: Props) {
         type={termsKey ? termsOf[termsKey] : null}
         onClose={() => setTermsQueue([])}
         agreeLabel="확인"
-        onAgree={() => {
-          if (termsKey) setConsent((v) => ({ ...v, [termsKey]: true }))
+        onAgree={(doc) => {
+          if (termsKey && doc.documentType !== termsOf[termsKey]) return
+          if (termsKey) setConsent((v) => ({ ...v, [termsKey]: doc.id }))
           setTermsQueue((q) => q.slice(1))
         }}
       />
