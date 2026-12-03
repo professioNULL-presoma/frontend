@@ -1,0 +1,181 @@
+import { ApiError, request } from './client'
+import { currentMockConsentId } from './consents'
+
+/**
+ * 로그인: POST /api/v1/sessions (백엔드가 연동용으로 안내한 경로, 201).
+ * 응답은 공통 형식 { success, data, error } 로 감싸서 온다. 토큰은 1시간(expiresIn 초) 유효.
+ */
+export type LoginRequest = { email: string; password: string }
+export type LoginData = {
+  accessToken: string
+  tokenType?: string
+  expiresIn?: number
+  user: { id?: string; email?: string; nickname: string }
+}
+type Envelope<T> =
+  | { success: true; data: T; error: null }
+  | { success: false; data: null; error: { code: string; message: string } }
+
+export class AuthError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message)
+    this.name = 'AuthError'
+  }
+}
+
+const useMock = import.meta.env.VITE_USE_MOCK_API !== 'false'
+
+const FALLBACK_MESSAGE: Record<string, string> = {
+  INVALID_CREDENTIALS: '이메일 또는 비밀번호가 맞지 않아요.',
+  EMAIL_ALREADY_EXISTS: '이미 가입된 이메일이에요.',
+}
+
+/**
+ * 서버 오류를 AuthError 로 바꾼다. 서버가 보낸 code·message 를 그대로 쓰고,
+ * 본문이 없으면 상태 코드로 짐작한다. 네트워크 오류 등은 그대로 던진다.
+ */
+function toAuthError(e: unknown, codeForStatus: string, status: number): unknown {
+  if (!(e instanceof ApiError)) return e
+  const code = e.code ?? (e.status === status ? codeForStatus : undefined)
+  if (!code) return e
+  return new AuthError(code, e.serverMessage ?? FALLBACK_MESSAGE[code] ?? '입력값을 확인해 주세요.')
+}
+
+/** 목 응답에서만 통하는 예시 계정 (실제 계정 아님) */
+export const MOCK_ACCOUNT = { email: 'demo@jipsa.kr', password: 'jipsa1234' } as const
+
+// 목 응답에서 방금 가입한 계정으로도 로그인되게 메모리에 둔다 (새로고침하면 사라짐)
+const mockUsers = new Map<string, { nickname: string; password: string }>()
+
+async function mockLogin({ email, password }: LoginRequest): Promise<Envelope<LoginData>> {
+  await new Promise((r) => setTimeout(r, 400))
+  if (email === MOCK_ACCOUNT.email && password === MOCK_ACCOUNT.password) {
+    return {
+      success: true,
+      data: { accessToken: 'mock-token', user: { id: 'mock-user', nickname: '석현' } },
+      error: null,
+    }
+  }
+  const signedUp = mockUsers.get(email.toLowerCase())
+  if (signedUp && signedUp.password === password) {
+    return {
+      success: true,
+      data: { accessToken: 'mock-token', user: { nickname: signedUp.nickname } },
+      error: null,
+    }
+  }
+  return {
+    success: false,
+    data: null,
+    error: { code: 'INVALID_CREDENTIALS', message: '이메일 또는 비밀번호가 맞지 않아요.' },
+  }
+}
+
+/**
+ * 회원가입: POST /api/v1/users (201). 토큰은 주지 않으므로
+ * 가입 후 같은 정보로 login() 을 불러 토큰을 받는다.
+ */
+export type SignupRequest = {
+  email: string
+  password: string
+  nickname: string
+  /** 약관 조회(GET /consent-documents/SIGNUP_PRIVACY)에서 받은 data.id */
+  consentDocumentIds: string[]
+}
+type CreatedUser = { id: string; email: string; nickname: string; createdAt: string }
+
+async function mockSignup({
+  email,
+  nickname,
+  consentDocumentIds,
+}: SignupRequest): Promise<Envelope<CreatedUser>> {
+  await new Promise((r) => setTimeout(r, 500))
+  // 백엔드처럼 지금 시행 중인 가입 약관 id 하나만 받는다
+  if (
+    consentDocumentIds.length !== 1 ||
+    consentDocumentIds[0] !== currentMockConsentId('SIGNUP_PRIVACY')
+  ) {
+    return {
+      success: false,
+      data: null,
+      error: { code: 'INVALID_CONSENT', message: '현재 시행 중인 가입 동의 문서를 확인해 주세요.' },
+    }
+  }
+  if (email.toLowerCase() === MOCK_ACCOUNT.email) {
+    return {
+      success: false,
+      data: null,
+      error: { code: 'EMAIL_ALREADY_EXISTS', message: '이미 가입된 이메일이에요.' },
+    }
+  }
+  return {
+    success: true,
+    data: { id: crypto.randomUUID(), email, nickname, createdAt: new Date().toISOString() },
+    error: null,
+  }
+}
+
+export async function signup(body: SignupRequest): Promise<LoginData> {
+  let res: Envelope<CreatedUser>
+  if (useMock) {
+    res = await mockSignup(body)
+    if (res.success)
+      mockUsers.set(body.email.toLowerCase(), { nickname: body.nickname, password: body.password })
+  } else {
+    try {
+      res = await request<Envelope<CreatedUser>>('/v1/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+    } catch (e) {
+      throw toAuthError(e, 'EMAIL_ALREADY_EXISTS', 409)
+    }
+  }
+  if (!res.success) throw new AuthError(res.error.code, res.error.message)
+  return login({ email: body.email, password: body.password })
+}
+
+export async function login(body: LoginRequest): Promise<LoginData> {
+  let res: Envelope<LoginData>
+  if (useMock) {
+    res = await mockLogin(body)
+  } else {
+    try {
+      res = await request<Envelope<LoginData>>('/v1/sessions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+    } catch (e) {
+      throw toAuthError(e, 'INVALID_CREDENTIALS', 401)
+    }
+  }
+  if (!res.success) throw new AuthError(res.error.code, res.error.message)
+  return res.data
+}
+
+// 세션: 탭을 닫으면 사라지는 sessionStorage 에 둔다 (뼈대 단계).
+const KEY = 'jipsa.session'
+export type Session = { accessToken: string; nickname: string }
+
+export function saveSession(data: LoginData) {
+  sessionStorage.setItem(
+    KEY,
+    JSON.stringify({ accessToken: data.accessToken, nickname: data.user.nickname }),
+  )
+}
+export function loadSession(): Session | null {
+  try {
+    const raw = sessionStorage.getItem(KEY)
+    return raw ? (JSON.parse(raw) as Session) : null
+  } catch {
+    return null
+  }
+}
+export function clearSession() {
+  sessionStorage.removeItem(KEY)
+}

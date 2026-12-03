@@ -1,0 +1,275 @@
+import { ApiError, request } from './client'
+
+type UploadResult = { contractId: string }
+type UploadGrant = {
+  uploadId: string
+  uploadUrl: string
+  objectUrl: string
+  headers: Record<string, string>
+}
+type UploadedFile = { uploadId: string; objectUrl: string; uploadOrder: number }
+const preparedUpload = Symbol('preparedUpload')
+export type MaskContractFiles = (files: readonly File[]) => Promise<readonly File[]>
+export type ContractUpload = {
+  readonly [preparedUpload]: true
+  readonly filesToUpload: readonly File[]
+  readonly consentDocumentId: string
+  readonly uploaded: UploadedFile[]
+}
+type Envelope<T> =
+  | { success: true; data: T; error: null }
+  | { success: false; data: null; error: { code: string; message: string } }
+
+export class ContractError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message)
+    this.name = 'ContractError'
+  }
+}
+
+// 계약서 연동은 인증과 별도로 전환한다.
+const useMock = import.meta.env.VITE_USE_MOCK_CONTRACTS !== 'false'
+export const isUploadDemo = import.meta.env.MODE === 'upload-demo'
+
+/**
+ * contracts.processing_status. backend V1 마이그레이션의 6종 +
+ * V2(feat/5-contract-results)에서 추가된 RETAKE_REQUIRED.
+ */
+export type ProcessingStatus =
+  | 'UPLOADED'
+  | 'OCR_PROCESSING'
+  | 'EXTRACTING'
+  | 'REVIEWING'
+  | 'RETAKE_REQUIRED'
+  | 'COMPLETED'
+  | 'FAILED'
+
+/** GET /contracts 목록 한 줄. 응답 상세는 명세 확정 전 가정. */
+export type ContractSummary = {
+  id: string
+  title: string | null
+  processingStatus: ProcessingStatus
+  /** ISO 8601 */
+  createdAt: string
+}
+
+// 목 응답용 메모리 저장소 (새로고침하면 처음 상태로 돌아간다)
+const mockContracts: ContractSummary[] = [
+  {
+    id: '00000000-0000-4000-8000-000000000004',
+    title: '부산 해운대구 투룸',
+    processingStatus: 'RETAKE_REQUIRED',
+    createdAt: '2026-11-22T09:05:00+09:00',
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000003',
+    title: '부산 금정구 원룸',
+    processingStatus: 'COMPLETED',
+    createdAt: '2026-11-20T14:12:00+09:00',
+  },
+  {
+    id: '00000000-0000-4000-8000-000000000002',
+    title: '부산 남구 오피스텔',
+    processingStatus: 'FAILED',
+    createdAt: '2026-11-18T10:40:00+09:00',
+  },
+]
+
+/** 테스트용: 목 저장소를 비우거나 채운다 */
+export function setMockContracts(list: ContractSummary[]) {
+  mockContracts.splice(0, mockContracts.length, ...list)
+  mockStartedAt.clear()
+}
+
+// 목 응답에서 방금 올린 계약서는 시간이 지나면 단계가 넘어간다 (실제로는 서버가 바꾼다)
+const mockStartedAt = new Map<string, number>()
+const MOCK_STEPS: [afterMs: number, status: ProcessingStatus][] = [
+  [9000, 'COMPLETED'],
+  [6000, 'REVIEWING'],
+  [3500, 'EXTRACTING'],
+  [1000, 'OCR_PROCESSING'],
+]
+function advanceMockContracts(now = Date.now()) {
+  for (const c of mockContracts) {
+    const started = mockStartedAt.get(c.id)
+    if (started === undefined) continue
+    const step = MOCK_STEPS.find(([after]) => now - started >= after)
+    if (step) c.processingStatus = step[1]
+  }
+}
+
+export const MAX_FILE_BYTES = 20_000_000
+const allowedTypes = ['image/jpeg', 'image/png', 'application/pdf']
+
+function validateFiles(files: readonly File[]) {
+  if (files.length === 0 || files.some((file) => file.size === 0)) {
+    throw new ContractError('INVALID_REQUEST', '비어 있지 않은 계약서 파일을 선택해 주세요.')
+  }
+  if (files.some((file) => !allowedTypes.includes(file.type))) {
+    throw new ContractError('INVALID_FILE_TYPE', 'JPEG, PNG 또는 PDF 파일을 선택해 주세요.')
+  }
+  if (files.length > 1 && files.some((file) => file.type === 'application/pdf')) {
+    throw new ContractError('INVALID_REQUEST', 'PDF 한 건 또는 사진 여러 장을 올려 주세요.')
+  }
+  if (files.some((file) => file.size > MAX_FILE_BYTES)) {
+    throw new ContractError('FILE_TOO_LARGE', '파일 한 건당 20MB까지 올릴 수 있어요.')
+  }
+}
+
+function createPreparedUpload(
+  filesToUpload: readonly File[],
+  consentDocumentId: string,
+): ContractUpload {
+  return {
+    [preparedUpload]: true,
+    filesToUpload: [...filesToUpload],
+    consentDocumentId,
+    uploaded: [],
+  }
+}
+
+export async function prepareContractUpload(
+  files: readonly File[],
+  consentDocumentId: string,
+  maskContractFiles?: MaskContractFiles,
+): Promise<ContractUpload> {
+  if (isUploadDemo) {
+    validateFiles(files)
+    return createPreparedUpload(files, consentDocumentId)
+  }
+  if (!maskContractFiles) {
+    throw new ContractError('MASKING_UNAVAILABLE', '개인정보 가리기 기능을 준비 중이에요.')
+  }
+  validateFiles(files)
+
+  let maskedFiles: readonly File[]
+  try {
+    maskedFiles = await maskContractFiles(files)
+  } catch {
+    throw new ContractError('MASKING_FAILED', '개인정보를 가리지 못했어요. 다시 시도해 주세요.')
+  }
+  if (
+    !Array.isArray(maskedFiles) ||
+    maskedFiles.length !== files.length ||
+    maskedFiles.some((file) => !(file instanceof File) || files.includes(file))
+  ) {
+    throw new ContractError('MASKING_FAILED', '모든 파일의 개인정보 가리기를 완료해 주세요.')
+  }
+  validateFiles(maskedFiles)
+  return createPreparedUpload(maskedFiles, consentDocumentId)
+}
+
+async function mockUpload(): Promise<UploadResult> {
+  await new Promise((r) => setTimeout(r, 800))
+  const contractId = crypto.randomUUID()
+  mockContracts.unshift({
+    id: contractId,
+    title: null,
+    processingStatus: 'UPLOADED',
+    createdAt: new Date().toISOString(),
+  })
+  mockStartedAt.set(contractId, Date.now())
+  return { contractId }
+}
+
+function post<T>(path: string, accessToken: string, body: unknown) {
+  return request<T>(path, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+export async function uploadContract(
+  upload: ContractUpload,
+  accessToken: string,
+): Promise<UploadResult> {
+  if (upload[preparedUpload] !== true) {
+    throw new ContractError('MASKING_REQUIRED', '파일의 개인정보 가리기를 먼저 완료해 주세요.')
+  }
+  const { filesToUpload, consentDocumentId, uploaded } = upload
+  if (useMock) return mockUpload()
+
+  try {
+    // 이미 PUT이 끝난 파일은 같은 계약서 제출을 재시도할 때 다시 올리지 않는다.
+    for (const file of filesToUpload.slice(uploaded.length)) {
+      const grant = await post<UploadGrant>('/v1/uploads', accessToken, {
+        displayName: file.name,
+        fileType: file.type,
+        fileSizeBytes: file.size,
+        consentDocumentId,
+        agreed: true,
+      })
+      const response = await fetch(grant.uploadUrl, {
+        method: 'PUT',
+        headers: grant.headers,
+        body: file,
+        credentials: 'omit',
+      })
+      if (!response.ok)
+        throw new ContractError('UPLOAD_FAILED', '파일을 올리지 못했어요. 다시 시도해 주세요.')
+      uploaded.push({
+        uploadId: grant.uploadId,
+        objectUrl: grant.objectUrl,
+        uploadOrder: uploaded.length + 1,
+      })
+    }
+    return await post<UploadResult>('/v1/contracts', accessToken, {
+      title: '원룸 계약서',
+      files: uploaded,
+      consentDocumentIds: [consentDocumentId],
+    })
+  } catch (e) {
+    if (!(e instanceof ApiError)) throw e
+    const code = e.code ?? (e.status === 401 ? 'UNAUTHORIZED' : 'UPLOAD_FAILED')
+    if (code === 'UPLOAD_EXPIRED' || code === 'UPLOAD_NOT_READY') uploaded.length = 0
+    throw new ContractError(
+      code,
+      e.serverMessage ?? '계약서를 등록하지 못했어요. 다시 시도해 주세요.',
+    )
+  }
+}
+
+/** GET /contracts — 내 계약서 목록, 최신순 */
+export async function listContracts(accessToken: string): Promise<ContractSummary[]> {
+  let res: Envelope<ContractSummary[]>
+  if (useMock) {
+    await new Promise((r) => setTimeout(r, 500))
+    advanceMockContracts()
+    res = { success: true, data: mockContracts.map((c) => ({ ...c })), error: null }
+  } else {
+    try {
+      res = await request<Envelope<ContractSummary[]>>('/contracts', {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      })
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) {
+        throw new ContractError('UNAUTHORIZED', '로그인이 만료됐어요. 다시 로그인해 주세요.')
+      }
+      throw e
+    }
+  }
+  if (!res.success) throw new ContractError(res.error.code, res.error.message)
+  return res.data
+}
+
+/** 분석이 끝나서 더 기다릴 필요가 없는 상태 */
+export const isSettled = (s: ProcessingStatus) =>
+  s === 'COMPLETED' || s === 'FAILED' || s === 'RETAKE_REQUIRED'
+
+/**
+ * 계약서 하나의 현재 상태.
+ * 명세(harness docs/api.md)에 계약서 하나만 조회하는 API가 없어서 GET /contracts 목록에서 찾는다.
+ * 백엔드에 단건 조회가 생기면 이 함수만 바꾸면 된다.
+ */
+export async function getContractStatus(
+  contractId: string,
+  accessToken: string,
+): Promise<ContractSummary> {
+  const found = (await listContracts(accessToken)).find((c) => c.id === contractId)
+  if (!found) throw new ContractError('CONTRACT_NOT_FOUND', '계약서를 찾을 수 없어요.')
+  return found
+}
