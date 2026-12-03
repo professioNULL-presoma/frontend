@@ -95,6 +95,21 @@ describe('AnalysisScreen', () => {
     expect(props.onRetake).toHaveBeenCalledOnce()
   })
 
+  it('names the pages to retake when the server knows them', async () => {
+    lookup.mockResolvedValue({ ...summary('RETAKE_REQUIRED'), retakePages: [3, 1] })
+    setup()
+    expect(await screen.findByText(/1쪽, 3쪽의 글자를 읽기 어려워요/)).toBeInTheDocument()
+  })
+
+  it('shows the failure reason from the server', async () => {
+    lookup.mockResolvedValue({
+      ...summary('FAILED'),
+      failure: { code: 'OCR_FAILED', message: '사진에서 글자를 읽지 못했어요.' },
+    })
+    setup()
+    expect(await screen.findByRole('alert')).toHaveTextContent('사진에서 글자를 읽지 못했어요.')
+  })
+
   it('tells the user when the analysis failed', async () => {
     lookup.mockResolvedValue(summary('FAILED'))
     const props = setup()

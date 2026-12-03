@@ -260,16 +260,80 @@ export async function listContracts(accessToken: string): Promise<ContractSummar
 export const isSettled = (s: ProcessingStatus) =>
   s === 'COMPLETED' || s === 'FAILED' || s === 'RETAKE_REQUIRED'
 
+/** 단건 상태 조회 결과. 목록에도 있는 값 + 단건 API에만 있는 값(목록에서 찾을 때는 비어 있다) */
+export type ContractStatus = ContractSummary & {
+  /** 최신 분석 시도. 재촬영 등록(POST /v1/contracts/{id}/analyses)에 쓴다 */
+  analysisAttemptId?: string | null
+  hasResult?: boolean
+  /** RETAKE_REQUIRED일 때 다시 찍을 페이지 번호(1부터) */
+  retakePages?: number[]
+  /** FAILED일 때 사용자에게 보여 줄 수 있는 이유 */
+  failure?: { code: string; message: string } | null
+}
+
+/** GET /api/v1/contracts/{id} 응답 (backend #13) */
+type RawContractStatus = {
+  contractId: string
+  analysisAttemptId: string | null
+  analysisStatus: ProcessingStatus
+  hasResult: boolean
+  createdAt: string
+  failure: { code: string; message: string } | null
+  retakePages: unknown
+}
+
+const MOCK_STATUS_EXTRA: Partial<Record<ProcessingStatus, Partial<ContractStatus>>> = {
+  RETAKE_REQUIRED: { retakePages: [2] },
+  FAILED: { failure: { code: 'OCR_FAILED', message: '사진에서 글자를 읽지 못했어요.' } },
+}
+
+/** 단건 API가 없는 서버용: 목록에서 찾는다 */
+async function findInList(contractId: string, accessToken: string): Promise<ContractSummary> {
+  const found = (await listContracts(accessToken)).find((c) => c.id === contractId)
+  if (!found) throw new ContractError('CONTRACT_NOT_FOUND', '계약서를 찾을 수 없어요.')
+  return found
+}
+
 /**
- * 계약서 하나의 현재 상태.
- * 명세(harness docs/api.md)에 계약서 하나만 조회하는 API가 없어서 GET /contracts 목록에서 찾는다.
- * 백엔드에 단건 조회가 생기면 이 함수만 바꾸면 된다.
+ * 계약서 하나의 현재 상태 — GET /api/v1/contracts/{id}.
+ * 단건 API가 아직 배포되지 않은 서버(경로가 없어서 오류 코드 없는 404)에서는 목록에서 찾는다.
  */
 export async function getContractStatus(
   contractId: string,
   accessToken: string,
-): Promise<ContractSummary> {
-  const found = (await listContracts(accessToken)).find((c) => c.id === contractId)
-  if (!found) throw new ContractError('CONTRACT_NOT_FOUND', '계약서를 찾을 수 없어요.')
-  return found
+): Promise<ContractStatus> {
+  if (useMock) {
+    const found = await findInList(contractId, accessToken)
+    return { ...found, ...MOCK_STATUS_EXTRA[found.processingStatus] }
+  }
+  let res: Envelope<RawContractStatus>
+  try {
+    res = await request<Envelope<RawContractStatus>>(
+      `/v1/contracts/${encodeURIComponent(contractId)}`,
+      { headers: { Authorization: `Bearer ${accessToken}` } },
+    )
+  } catch (e) {
+    if (!(e instanceof ApiError)) throw e
+    if (e.status === 401) {
+      throw new ContractError('UNAUTHORIZED', '로그인이 만료됐어요. 다시 로그인해 주세요.')
+    }
+    if (e.status === 404 && !e.code) return findInList(contractId, accessToken)
+    if (e.code) throw new ContractError(e.code, e.serverMessage ?? '계약서를 찾을 수 없어요.')
+    throw e
+  }
+  if (!res.success) throw new ContractError(res.error.code, res.error.message)
+  const d = res.data
+  return {
+    id: d.contractId,
+    // 단건 응답에는 제목이 없다
+    title: null,
+    processingStatus: d.analysisStatus,
+    createdAt: d.createdAt,
+    analysisAttemptId: d.analysisAttemptId,
+    hasResult: d.hasResult,
+    retakePages: Array.isArray(d.retakePages)
+      ? d.retakePages.filter((n): n is number => Number.isInteger(n) && n > 0)
+      : [],
+    failure: d.failure,
+  }
 }
