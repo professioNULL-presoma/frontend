@@ -17,7 +17,7 @@ const pdf = () => new File(['x'], 'contract.pdf', { type: 'application/pdf' })
 describe('UploadScreen', () => {
   it('enables 분석 시작하기 only with a page and all required consents', async () => {
     const onSubmit = vi.fn()
-    render(<UploadScreen onSubmit={onSubmit} />)
+    render(<UploadScreen accessToken="test-token" onSubmit={onSubmit} />)
     const cta = screen.getByRole('button', { name: '분석 시작하기' })
     expect(cta).toBeDisabled()
     expect(screen.getByText('필수 항목에 모두 동의하면 버튼이 켜져요')).toBeInTheDocument()
@@ -37,7 +37,7 @@ describe('UploadScreen', () => {
   })
 
   it('removes an uploaded page', async () => {
-    render(<UploadScreen onSubmit={() => {}} />)
+    render(<UploadScreen accessToken="test-token" onSubmit={() => {}} />)
     await userEvent.upload(screen.getByTestId('file-input'), [pdf(), pdf()])
     expect(screen.getByText('2장')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '1쪽 삭제' }))
@@ -45,7 +45,7 @@ describe('UploadScreen', () => {
   })
 
   it('unchecks 모두 동의하기 when one item is unchecked', async () => {
-    render(<UploadScreen onSubmit={() => {}} />)
+    render(<UploadScreen accessToken="test-token" onSubmit={() => {}} />)
     await agreeAll()
     expect(screen.getByRole('checkbox', { name: '모두 동의하기' })).toBeChecked()
     await userEvent.click(screen.getByRole('checkbox', { name: /계약서 이미지 처리 동의/ }))
@@ -55,7 +55,7 @@ describe('UploadScreen', () => {
   })
 
   it('checks one item only after 확인, and 닫기 leaves it unchecked', async () => {
-    render(<UploadScreen onSubmit={() => {}} />)
+    render(<UploadScreen accessToken="test-token" onSubmit={() => {}} />)
     const box = screen.getByRole('checkbox', { name: /개인정보 수집·이용 동의/ })
     await userEvent.click(box)
     await userEvent.click(await screen.findByRole('button', { name: '닫기' }))
@@ -69,7 +69,7 @@ describe('UploadScreen', () => {
   it('shows uploading state and the error message when the upload fails', async () => {
     let reject: (e: Error) => void = () => {}
     const onSubmit = vi.fn(() => new Promise<void>((_, r) => (reject = r)))
-    render(<UploadScreen onSubmit={onSubmit} />)
+    render(<UploadScreen accessToken="test-token" onSubmit={onSubmit} />)
     await agreeAll()
     await userEvent.upload(screen.getByTestId('file-input'), pdf())
     await userEvent.click(screen.getByRole('button', { name: '분석 시작하기' }))
@@ -85,7 +85,7 @@ describe('UploadScreen', () => {
       .fn()
       .mockRejectedValueOnce(new ContractError('CONSENT_VERSION_CHANGED', '재동의'))
     const file = pdf()
-    render(<UploadScreen onSubmit={onSubmit} />)
+    render(<UploadScreen accessToken="test-token" onSubmit={onSubmit} />)
     await agreeAll()
     await userEvent.upload(screen.getByTestId('file-input'), file)
     setMockConsentDocument({ ...original, id: 'new-consent', version: 'v0.2' })

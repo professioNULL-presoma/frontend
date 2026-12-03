@@ -96,6 +96,11 @@ export function App({ maskContractFiles }: Props = {}) {
       />
     ) : route === 'upload' ? (
       <UploadScreen
+        accessToken={session.accessToken}
+        onLoginRequired={() => {
+          logout()
+          go('#/login')
+        }}
         onSubmit={async (files, consentDocumentId) => {
           if (uploadInProgress.current || readRoute(location.hash) !== 'upload') return
           uploadInProgress.current = true
