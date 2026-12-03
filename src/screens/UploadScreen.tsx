@@ -37,14 +37,22 @@ const tips = [
 type Props = {
   /** 같은 계약서에 다시 찍어 올리기 (05-1, 분석 실패에서 옴) */
   retake?: boolean
+  accessToken: string
   onBack?: () => void
+  onLoginRequired?: () => void
   /** 실패하면 Error 를 던진다. message 가 화면에 그대로 보인다. */
   onSubmit: (files: File[], consentDocumentId: string) => Promise<void> | void
 }
 
 let seq = 0
 
-export function UploadScreen({ retake = false, onBack, onSubmit }: Props) {
+export function UploadScreen({
+  retake = false,
+  accessToken,
+  onBack,
+  onLoginRequired,
+  onSubmit,
+}: Props) {
   const [pages, setPages] = useState<Page[]>([])
   const [consent, setConsent] = useState<Partial<Record<ConsentKey, string>>>({})
   const cameraRef = useRef<HTMLInputElement>(null)
@@ -291,6 +299,8 @@ export function UploadScreen({ retake = false, onBack, onSubmit }: Props) {
         {submitting ? '올리는 중…' : '분석 시작하기'}
       </BottomCTA>
       <TermsSheet
+        accessToken={accessToken}
+        onLoginRequired={onLoginRequired}
         type={termsKey ? termsOf[termsKey] : null}
         onClose={() => setTermsQueue([])}
         agreeLabel="확인"

@@ -113,6 +113,11 @@ export function App({ maskContractFiles }: Props = {}) {
       <UploadScreen
         key={readRetakeId(hash) ?? 'new'}
         retake={readRetakeId(hash) !== null}
+        accessToken={session.accessToken}
+        onLoginRequired={() => {
+          logout()
+          go('#/login')
+        }}
         onSubmit={async (files, consentDocumentId) => {
           if (uploadInProgress.current || readRoute(location.hash) !== 'upload') return
           const retakeId = readRetakeId(location.hash)
