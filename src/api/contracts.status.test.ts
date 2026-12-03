@@ -91,4 +91,85 @@ describe('getContractStatus (server)', () => {
   })
 })
 
+describe('retakeContract (server)', () => {
+  const fetchMock = vi.fn()
+  beforeEach(() => {
+    fetchMock.mockReset()
+    vi.stubGlobal('fetch', fetchMock)
+  })
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  })
+  const statusBody = (analysisAttemptId: string | null) =>
+    json(200, {
+      success: true,
+      data: {
+        contractId: 'c-1',
+        analysisAttemptId,
+        analysisStatus: 'RETAKE_REQUIRED',
+        hasResult: false,
+        createdAt: 'x',
+        failure: null,
+        retakePages: [1],
+      },
+      error: null,
+    })
+  const file = new File(['masked'], 'm.pdf', { type: 'application/pdf' })
+  const prepare = (mod: Awaited<ReturnType<typeof loadServerMode>>) =>
+    mod.prepareContractUpload([file], 'consent-1', async () => [
+      new File(['masked'], 'm.pdf', { type: 'application/pdf' }),
+    ])
+
+  it('sends the new files with the latest attempt id to the same contract', async () => {
+    const mod = await loadServerMode()
+    const upload = await prepare(mod)
+    fetchMock
+      .mockResolvedValueOnce(statusBody('attempt-1'))
+      .mockResolvedValueOnce(
+        json(200, { uploadId: 'u-1', uploadUrl: 'https://s3/put', objectUrl: 'o-1', headers: {} }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+      .mockResolvedValueOnce(
+        json(202, {
+          contractId: 'c-1',
+          analysisAttemptId: 'attempt-2',
+          analysisStatus: 'UPLOADED',
+          hasResult: false,
+        }),
+      )
+    await expect(mod.retakeContract('c-1', upload, 't')).resolves.toMatchObject({
+      contractId: 'c-1',
+    })
+    const [url, init] = fetchMock.mock.calls[3] as [string, RequestInit]
+    expect(url).toMatch(/\/v1\/contracts\/c-1\/analyses$/)
+    expect(JSON.parse(init.body as string)).toEqual({
+      previousAttemptId: 'attempt-1',
+      files: [{ uploadId: 'u-1', objectUrl: 'o-1', uploadOrder: 1 }],
+      consentDocumentIds: ['consent-1'],
+    })
+  })
+
+  it('passes on 409 conflicts', async () => {
+    const mod = await loadServerMode()
+    const upload = await prepare(mod)
+    fetchMock
+      .mockResolvedValueOnce(statusBody('attempt-1'))
+      .mockResolvedValueOnce(
+        json(200, { uploadId: 'u-1', uploadUrl: 'https://s3/put', objectUrl: 'o-1', headers: {} }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+      .mockResolvedValueOnce(
+        json(409, {
+          success: false,
+          data: null,
+          error: { code: 'ANALYSIS_ATTEMPT_CHANGED', message: '다른 요청이 먼저 접수됐어요.' },
+        }),
+      )
+    await expect(mod.retakeContract('c-1', upload, 't')).rejects.toMatchObject({
+      code: 'ANALYSIS_ATTEMPT_CHANGED',
+    })
+  })
+})
+
 export {}

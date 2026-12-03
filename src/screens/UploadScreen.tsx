@@ -35,6 +35,8 @@ const tips = [
 ]
 
 type Props = {
+  /** 같은 계약서에 다시 찍어 올리기 (05-1, 분석 실패에서 옴) */
+  retake?: boolean
   onBack?: () => void
   /** 실패하면 Error 를 던진다. message 가 화면에 그대로 보인다. */
   onSubmit: (files: File[], consentDocumentId: string) => Promise<void> | void
@@ -42,7 +44,7 @@ type Props = {
 
 let seq = 0
 
-export function UploadScreen({ onBack, onSubmit }: Props) {
+export function UploadScreen({ retake = false, onBack, onSubmit }: Props) {
   const [pages, setPages] = useState<Page[]>([])
   const [consent, setConsent] = useState<Partial<Record<ConsentKey, string>>>({})
   const cameraRef = useRef<HTMLInputElement>(null)
@@ -118,11 +120,15 @@ export function UploadScreen({ onBack, onSubmit }: Props) {
 
   return (
     <div className="upload">
-      <TopBar title="계약서 등록" onBack={onBack} backDisabled={submitting} />
+      <TopBar
+        title={retake ? '다시 올리기' : '계약서 등록'}
+        onBack={onBack}
+        backDisabled={submitting}
+      />
 
       <div className="upload__body">
         <div className="upload__headline">
-          <h2 className="t-h3">계약서를 찍어주세요</h2>
+          <h2 className="t-h3">{retake ? '계약서를 다시 찍어주세요' : '계약서를 찍어주세요'}</h2>
           <p className="t-body-2 upload__secondary">
             {isUploadDemo
               ? '데모에서는 선택한 파일이 그대로 업로드돼요. 가상 계약서만 선택해 주세요.'

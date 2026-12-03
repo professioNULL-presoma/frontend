@@ -183,53 +183,112 @@ function post<T>(path: string, accessToken: string, body: unknown) {
   })
 }
 
+function assertPrepared(upload: ContractUpload) {
+  if (upload[preparedUpload] !== true) {
+    throw new ContractError('MASKING_REQUIRED', '파일의 개인정보 가리기를 먼저 완료해 주세요.')
+  }
+}
+
+/** 아직 안 올린 파일을 S3에 올린다. 이미 PUT이 끝난 파일은 재시도할 때 다시 올리지 않는다. */
+async function putFiles(upload: ContractUpload, accessToken: string) {
+  const { filesToUpload, consentDocumentId, uploaded } = upload
+  for (const file of filesToUpload.slice(uploaded.length)) {
+    const grant = await post<UploadGrant>('/v1/uploads', accessToken, {
+      displayName: file.name,
+      fileType: file.type,
+      fileSizeBytes: file.size,
+      consentDocumentId,
+      agreed: true,
+    })
+    const response = await fetch(grant.uploadUrl, {
+      method: 'PUT',
+      headers: grant.headers,
+      body: file,
+      credentials: 'omit',
+    })
+    if (!response.ok)
+      throw new ContractError('UPLOAD_FAILED', '파일을 올리지 못했어요. 다시 시도해 주세요.')
+    uploaded.push({
+      uploadId: grant.uploadId,
+      objectUrl: grant.objectUrl,
+      uploadOrder: uploaded.length + 1,
+    })
+  }
+  return uploaded
+}
+
+function toUploadError(e: unknown, upload: ContractUpload): unknown {
+  if (!(e instanceof ApiError)) return e
+  const code = e.code ?? (e.status === 401 ? 'UNAUTHORIZED' : 'UPLOAD_FAILED')
+  if (code === 'UPLOAD_EXPIRED' || code === 'UPLOAD_NOT_READY') upload.uploaded.length = 0
+  return new ContractError(
+    code,
+    e.serverMessage ?? '계약서를 등록하지 못했어요. 다시 시도해 주세요.',
+  )
+}
+
 export async function uploadContract(
   upload: ContractUpload,
   accessToken: string,
 ): Promise<UploadResult> {
-  if (upload[preparedUpload] !== true) {
-    throw new ContractError('MASKING_REQUIRED', '파일의 개인정보 가리기를 먼저 완료해 주세요.')
-  }
-  const { filesToUpload, consentDocumentId, uploaded } = upload
+  assertPrepared(upload)
   if (useMock) return mockUpload()
 
   try {
-    // 이미 PUT이 끝난 파일은 같은 계약서 제출을 재시도할 때 다시 올리지 않는다.
-    for (const file of filesToUpload.slice(uploaded.length)) {
-      const grant = await post<UploadGrant>('/v1/uploads', accessToken, {
-        displayName: file.name,
-        fileType: file.type,
-        fileSizeBytes: file.size,
-        consentDocumentId,
-        agreed: true,
-      })
-      const response = await fetch(grant.uploadUrl, {
-        method: 'PUT',
-        headers: grant.headers,
-        body: file,
-        credentials: 'omit',
-      })
-      if (!response.ok)
-        throw new ContractError('UPLOAD_FAILED', '파일을 올리지 못했어요. 다시 시도해 주세요.')
-      uploaded.push({
-        uploadId: grant.uploadId,
-        objectUrl: grant.objectUrl,
-        uploadOrder: uploaded.length + 1,
-      })
-    }
+    const files = await putFiles(upload, accessToken)
     return await post<UploadResult>('/v1/contracts', accessToken, {
       title: '원룸 계약서',
-      files: uploaded,
-      consentDocumentIds: [consentDocumentId],
+      files,
+      consentDocumentIds: [upload.consentDocumentId],
     })
   } catch (e) {
-    if (!(e instanceof ApiError)) throw e
-    const code = e.code ?? (e.status === 401 ? 'UNAUTHORIZED' : 'UPLOAD_FAILED')
-    if (code === 'UPLOAD_EXPIRED' || code === 'UPLOAD_NOT_READY') uploaded.length = 0
-    throw new ContractError(
-      code,
-      e.serverMessage ?? '계약서를 등록하지 못했어요. 다시 시도해 주세요.',
+    throw toUploadError(e, upload)
+  }
+}
+
+/** 다시 올릴 수 있는 상태 (backend: RETAKE_REQUIRED 또는 FAILED) */
+export const canRetake = (s: ProcessingStatus) => s === 'RETAKE_REQUIRED' || s === 'FAILED'
+
+async function mockRetake(contractId: string): Promise<UploadResult> {
+  await new Promise((r) => setTimeout(r, 800))
+  const c = mockContracts.find((x) => x.id === contractId)
+  if (!c) throw new ContractError('CONTRACT_NOT_FOUND', '계약서를 찾을 수 없어요.')
+  if (!canRetake(c.processingStatus)) {
+    throw new ContractError('RETAKE_NOT_ALLOWED', '다시 올릴 수 있는 분석 상태가 아니에요.')
+  }
+  c.processingStatus = 'UPLOADED'
+  mockStartedAt.set(c.id, Date.now())
+  return { contractId }
+}
+
+/**
+ * 같은 계약서에 다시 찍은 파일을 올린다 — POST /api/v1/contracts/{id}/analyses (backend #13).
+ * 최신 분석 시도 id는 올리기 직전에 단건 조회로 받는다(오래된 화면에서 보내도 서버가 409로 막는다).
+ * 단건 API가 없는 서버(시도 id를 모름)에서는 지금처럼 새 계약서로 올린다.
+ */
+export async function retakeContract(
+  contractId: string,
+  upload: ContractUpload,
+  accessToken: string,
+): Promise<UploadResult> {
+  assertPrepared(upload)
+  if (useMock) return mockRetake(contractId)
+
+  const { analysisAttemptId } = await getContractStatus(contractId, accessToken)
+  if (!analysisAttemptId) return uploadContract(upload, accessToken)
+  try {
+    const files = await putFiles(upload, accessToken)
+    return await post<UploadResult>(
+      `/v1/contracts/${encodeURIComponent(contractId)}/analyses`,
+      accessToken,
+      {
+        previousAttemptId: analysisAttemptId,
+        files,
+        consentDocumentIds: [upload.consentDocumentId],
+      },
     )
+  } catch (e) {
+    throw toUploadError(e, upload)
   }
 }
 

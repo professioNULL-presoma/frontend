@@ -3,6 +3,7 @@ import { clearSession, loadSession, saveSession, type LoginData, type Session } 
 import {
   ContractError,
   prepareContractUpload,
+  retakeContract,
   uploadContract,
   type ContractUpload,
   type MaskContractFiles,
@@ -26,8 +27,19 @@ const routes: Record<string, Route> = {
   '#/result': 'result',
 }
 const ANALYSIS_PREFIX = '#/analysis/'
+/** #/retake/{contractId}: 같은 계약서에 다시 찍어 올리기 (업로드 화면을 같이 쓴다) */
+const RETAKE_PREFIX = '#/retake/'
 const readRoute = (hash: string): Route =>
-  hash.startsWith(ANALYSIS_PREFIX) ? 'analysis' : (routes[hash] ?? 'history')
+  hash.startsWith(ANALYSIS_PREFIX)
+    ? 'analysis'
+    : hash.startsWith(RETAKE_PREFIX)
+      ? 'upload'
+      : (routes[hash] ?? 'history')
+const readRetakeId = (hash: string) =>
+  hash.startsWith(RETAKE_PREFIX) ? decodeURIComponent(hash.slice(RETAKE_PREFIX.length)) : null
+const toRetake = (contractId: string) => `${RETAKE_PREFIX}${encodeURIComponent(contractId)}`
+/** 다시 올리기가 막히면(이미 분석 중, 다른 곳에서 먼저 올림, 올릴 수 없는 상태) 진행 화면에서 지금 상태를 본다 */
+const retakeConflicts = ['ANALYSIS_IN_PROGRESS', 'ANALYSIS_ATTEMPT_CHANGED', 'RETAKE_NOT_ALLOWED']
 /** #/analysis/{contractId} 의 id */
 const readContractId = (hash: string) => decodeURIComponent(hash.slice(ANALYSIS_PREFIX.length))
 
@@ -37,10 +49,11 @@ const go = (hash: string) => {
 const goToAnalysis = (contractId: string) =>
   go(`${ANALYSIS_PREFIX}${encodeURIComponent(contractId)}`)
 const loginRequired = ['TOKEN_EXPIRED', 'INVALID_TOKEN', 'AUTHENTICATION_REQUIRED', 'UNAUTHORIZED']
-type PendingUpload = { selectedFiles: readonly File[]; upload: ContractUpload }
+type PendingUpload = { target: string; selectedFiles: readonly File[]; upload: ContractUpload }
 type Props = { maskContractFiles?: MaskContractFiles }
 
 // 라우터 도입 전 임시 해시 라우팅: #/login 로그인, #/signup 회원가입, #/ 내역(홈), #/upload 계약서 등록,
+// #/retake/{id} 같은 계약서 다시 올리기,
 // #/analysis/{id} 분석 진행·다시 찍기(05·05-1), #/result 결과
 // 로그인하지 않았으면 어느 주소로 들어와도 로그인 화면을 보여준다.
 export function App({ maskContractFiles }: Props = {}) {
@@ -52,13 +65,15 @@ export function App({ maskContractFiles }: Props = {}) {
   const [registeredId, setRegisteredId] = useState<string>()
   const pendingUpload = useRef<PendingUpload | null>(null)
   const uploadInProgress = useRef(false)
+  // 올리는 중에 다른 주소로 가려 하면 올리던 주소(#/upload 또는 #/retake/{id})로 되돌린다
+  const uploadHash = useRef('#/upload')
 
   useEffect(() => {
     const onHash = () => {
       const nextHash = location.hash
       const next = readRoute(nextHash)
       if (uploadInProgress.current && next !== 'upload') {
-        go('#/upload')
+        go(uploadHash.current)
         return
       }
       if (next !== 'upload') pendingUpload.current = null
@@ -96,14 +111,20 @@ export function App({ maskContractFiles }: Props = {}) {
       />
     ) : route === 'upload' ? (
       <UploadScreen
+        key={readRetakeId(hash) ?? 'new'}
+        retake={readRetakeId(hash) !== null}
         onSubmit={async (files, consentDocumentId) => {
           if (uploadInProgress.current || readRoute(location.hash) !== 'upload') return
+          const retakeId = readRetakeId(location.hash)
+          const target = retakeId ?? 'new'
           uploadInProgress.current = true
+          uploadHash.current = location.hash || '#/upload'
           try {
             const previous = pendingUpload.current
             let upload: ContractUpload
             if (
-              previous?.upload.consentDocumentId === consentDocumentId &&
+              previous?.target === target &&
+              previous.upload.consentDocumentId === consentDocumentId &&
               previous.selectedFiles.length === files.length &&
               files.every((file, index) => file === previous.selectedFiles[index])
             ) {
@@ -111,12 +132,20 @@ export function App({ maskContractFiles }: Props = {}) {
             } else {
               pendingUpload.current = null
               upload = await prepareContractUpload(files, consentDocumentId, maskContractFiles)
-              pendingUpload.current = { selectedFiles: files, upload }
+              pendingUpload.current = { target, selectedFiles: files, upload }
             }
-            const { contractId } = await uploadContract(upload, session.accessToken)
+            const { contractId } = retakeId
+              ? await retakeContract(retakeId, upload, session.accessToken)
+              : await uploadContract(upload, session.accessToken)
             setRegisteredId(contractId)
             goToAnalysis(contractId)
           } catch (e) {
+            if (retakeId && e instanceof ContractError && retakeConflicts.includes(e.code)) {
+              uploadInProgress.current = false
+              pendingUpload.current = null
+              goToAnalysis(retakeId)
+              return
+            }
             if (e instanceof ContractError && loginRequired.includes(e.code)) {
               setLoginNotice('로그인이 만료됐어요. 다시 로그인해 주세요.')
               logout()
@@ -139,6 +168,7 @@ export function App({ maskContractFiles }: Props = {}) {
         // TODO: 분석 결과 API(GET /contracts/{id}/analysis) 연결 전까지 결과는 목데이터
         onOpen={() => go('#/result')}
         onTrack={(contract) => goToAnalysis(contract.id)}
+        onRetry={(contract) => go(toRetake(contract.id))}
         onNew={() => {
           setRegisteredId(undefined)
           go('#/upload')
@@ -153,7 +183,7 @@ export function App({ maskContractFiles }: Props = {}) {
         accessToken={session.accessToken}
         // TODO: 분석 결과 API(GET /contracts/{id}/analysis) 연결 전까지 결과는 목데이터
         onCompleted={() => go('#/result')}
-        onRetake={() => go('#/upload')}
+        onRetake={() => go(toRetake(readContractId(hash)))}
         onHome={() => go('#/')}
         onUnauthorized={logout}
       />
