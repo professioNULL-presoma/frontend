@@ -2,11 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { clearSession, loadSession, saveSession, type LoginData, type Session } from './api/auth'
 import {
   ContractError,
+  checkRetake,
   prepareContractUpload,
   retakeContract,
   uploadContract,
   type ContractUpload,
   type MaskContractFiles,
+  type RetakeMode,
 } from './api/contracts'
 import { AppShell } from './components/AppShell'
 import { ServerStatus } from './components/ServerStatus'
@@ -65,6 +67,16 @@ export function App({ maskContractFiles }: Props = {}) {
   const [registeredId, setRegisteredId] = useState<string>()
   const pendingUpload = useRef<PendingUpload | null>(null)
   const uploadInProgress = useRef(false)
+  const retakeModes = useRef<Record<string, RetakeMode>>({})
+  // 다시 올리기 화면이 열릴 때 부른다: 같은 계약서로 올라가는지 확인해 두고, 올릴 때 그대로 쓴다
+  const checkCurrentRetake = async (): Promise<RetakeMode> => {
+    const id = readRetakeId(location.hash)
+    const token = loadSession()?.accessToken
+    if (id === null || !token) return 'same'
+    const mode = await checkRetake(id, token)
+    retakeModes.current[id] = mode
+    return mode
+  }
   // 올리는 중에 다른 주소로 가려 하면 올리던 주소(#/upload 또는 #/retake/{id})로 되돌린다
   const uploadHash = useRef('#/upload')
 
@@ -113,6 +125,7 @@ export function App({ maskContractFiles }: Props = {}) {
       <UploadScreen
         key={readRetakeId(hash) ?? 'new'}
         retake={readRetakeId(hash) !== null}
+        checkRetake={readRetakeId(hash) === null ? undefined : checkCurrentRetake}
         accessToken={session.accessToken}
         onLoginRequired={() => {
           logout()
@@ -140,7 +153,10 @@ export function App({ maskContractFiles }: Props = {}) {
               pendingUpload.current = { target, selectedFiles: files, upload }
             }
             const { contractId } = retakeId
-              ? await retakeContract(retakeId, upload, session.accessToken)
+              ? await retakeContract(retakeId, upload, session.accessToken, {
+                  // 화면에서 "새 계약서로 추가돼요"를 보여 준 경우에만 새로 만든다
+                  allowNew: retakeModes.current[retakeId] === 'new',
+                })
               : await uploadContract(upload, session.accessToken)
             setRegisteredId(contractId)
             goToAnalysis(contractId)

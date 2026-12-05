@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { App } from './App'
 import { saveSession } from './api/auth'
 import {
+  checkRetake,
   ContractError,
   getContractStatus,
   listContracts,
@@ -138,8 +139,25 @@ describe('retake (#/retake/{id})', () => {
     await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
     await screen.findByRole('heading', { name: '분석 중' })
     expect(location.hash).toBe('#/analysis/contract-9')
-    expect(retake).toHaveBeenCalledWith('contract-9', expect.anything(), 'test-token')
+    expect(retake).toHaveBeenCalledWith('contract-9', expect.anything(), 'test-token', {
+      allowNew: false,
+    })
     expect(upload).not.toHaveBeenCalled()
+  })
+
+  it('warns before a retake becomes a new contract on servers without the single API', async () => {
+    vi.mocked(checkRetake).mockResolvedValueOnce('new')
+    const retake = vi.mocked(retakeContract).mockResolvedValueOnce({ contractId: 'contract-10' })
+    render(<App maskContractFiles={mask} />)
+    Object.defineProperty(screen.getByRole('main'), 'scrollTo', { value: vi.fn() })
+    expect(await screen.findByText(/내역에 새 계약서로 추가돼요/)).toBeInTheDocument()
+    const user = userEvent.setup()
+    await selectContract(user)
+    await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
+    await screen.findByRole('heading', { name: '분석 중' })
+    expect(retake).toHaveBeenCalledWith('contract-9', expect.anything(), 'test-token', {
+      allowNew: true,
+    })
   })
 
   it('shows the current state when someone already uploaded again (409)', async () => {

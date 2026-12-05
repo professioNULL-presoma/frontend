@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
-import { ContractError, isUploadDemo } from '../api/contracts'
+import { ContractError, isUploadDemo, type RetakeMode } from '../api/contracts'
 import { BottomCTA } from '../components/BottomCTA'
 import { Checkbox } from '../components/Checkbox'
 import { Icon } from '../components/Icon'
@@ -37,6 +37,8 @@ const tips = [
 type Props = {
   /** 같은 계약서에 다시 찍어 올리기 (05-1, 분석 실패에서 옴) */
   retake?: boolean
+  /** 다시 올리기 화면에 들어올 때 같은 계약서로 올라가는지 확인한다. 'new'면 새 항목이 생긴다고 알린다 */
+  checkRetake?: () => Promise<RetakeMode>
   accessToken: string
   onBack?: () => void
   onLoginRequired?: () => void
@@ -48,12 +50,28 @@ let seq = 0
 
 export function UploadScreen({
   retake = false,
+  checkRetake,
   accessToken,
   onBack,
   onLoginRequired,
   onSubmit,
 }: Props) {
   const [pages, setPages] = useState<Page[]>([])
+  const [retakeMode, setRetakeMode] = useState<RetakeMode | null>(null)
+  const checkRef = useRef(checkRetake)
+  useEffect(() => {
+    let cancelled = false
+    checkRef.current?.().then(
+      (mode) => {
+        if (!cancelled) setRetakeMode(mode)
+      },
+      // 확인하지 못해도 올릴 때 다시 확인하므로 여기서는 넘어간다
+      () => undefined,
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [])
   const [consent, setConsent] = useState<Partial<Record<ConsentKey, string>>>({})
   const cameraRef = useRef<HTMLInputElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -143,6 +161,13 @@ export function UploadScreen({
               : '모든 페이지를 올리면 특약까지 빠짐없이 읽어요.'}
           </p>
         </div>
+
+        {retakeMode === 'new' && (
+          <p className="upload__notice t-body-2" role="note">
+            <Icon name="info" size={18} strokeWidth={2} />
+            지금은 같은 계약서에 이어서 올릴 수 없어서, 내역에 새 계약서로 추가돼요.
+          </p>
+        )}
 
         <section className="upload__tips" aria-labelledby="tips-title">
           <h3 id="tips-title" className="t-label-m">

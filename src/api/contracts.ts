@@ -15,6 +15,11 @@ export type ContractUpload = {
   readonly filesToUpload: readonly File[]
   readonly consentDocumentId: string
   readonly uploaded: UploadedFile[]
+  /**
+   * 보낸 재촬영 요청. 서버가 접수했는데 응답만 잃어버렸을 수 있으니,
+   * 결과를 모르는 동안에는 같은 시도 id·파일·동의 문서로 그대로 다시 보낸다.
+   */
+  retakeRequest: { contractId: string; previousAttemptId: string } | null
 }
 type Envelope<T> =
   | { success: true; data: T; error: null }
@@ -128,6 +133,7 @@ function createPreparedUpload(
     filesToUpload: [...filesToUpload],
     consentDocumentId,
     uploaded: [],
+    retakeRequest: null,
   }
 }
 
@@ -262,32 +268,75 @@ async function mockRetake(contractId: string): Promise<UploadResult> {
 }
 
 /**
+ * 다시 올리기 방식.
+ * - same: 같은 계약서에 새 분석 시도로 올린다 (단건 API가 있는 서버)
+ * - new: 단건 API가 없는 서버라 새 계약서로 올라간다. 내역에 새 항목이 생기므로 화면에서 미리 알린다
+ * 단건 조회는 됐는데 시도 id가 비어 있으면 새 계약서를 만들지 않고 오류로 알린다.
+ */
+export type RetakeMode = 'same' | 'new'
+
+const attemptUnknown = () =>
+  new ContractError(
+    'ANALYSIS_ATTEMPT_UNKNOWN',
+    '다시 올릴 분석 정보를 찾지 못했어요. 잠시 후 다시 시도해 주세요.',
+  )
+
+/** 단건 조회 결과로 다시 올리기 방식을 정한다. 목록에서 찾은 경우 시도 id 칸 자체가 없다 */
+function retakeModeOf(status: ContractStatus): RetakeMode {
+  if (status.analysisAttemptId === undefined) return 'new'
+  if (!status.analysisAttemptId) throw attemptUnknown()
+  return 'same'
+}
+
+/** 다시 올리기 화면에 들어올 때: 같은 계약서로 올라가는지 미리 확인한다 */
+export async function checkRetake(contractId: string, accessToken: string): Promise<RetakeMode> {
+  if (useMock) return 'same'
+  return retakeModeOf(await getContractStatus(contractId, accessToken))
+}
+
+/**
  * 같은 계약서에 다시 찍은 파일을 올린다 — POST /api/v1/contracts/{id}/analyses (backend #13).
  * 최신 분석 시도 id는 올리기 직전에 단건 조회로 받는다(오래된 화면에서 보내도 서버가 409로 막는다).
- * 단건 API가 없는 서버(시도 id를 모름)에서는 지금처럼 새 계약서로 올린다.
+ * 단건 API가 없는 서버에서는 새 계약서로 올리는데, 화면에서 미리 알린 경우(allowNew)에만 그렇게 한다.
  */
 export async function retakeContract(
   contractId: string,
   upload: ContractUpload,
   accessToken: string,
+  { allowNew = false }: { allowNew?: boolean } = {},
 ): Promise<UploadResult> {
   assertPrepared(upload)
   if (useMock) return mockRetake(contractId)
 
-  const { analysisAttemptId } = await getContractStatus(contractId, accessToken)
-  if (!analysisAttemptId) return uploadContract(upload, accessToken)
+  // 접수 결과를 모르는 요청이 있으면 그 시도 id를 그대로 쓴다 (새로 물어보면 바뀌어서 UPLOAD_ALREADY_USED)
+  const pending = upload.retakeRequest?.contractId === contractId ? upload.retakeRequest : null
+  let previousAttemptId = pending?.previousAttemptId
+  if (!previousAttemptId) {
+    const status = await getContractStatus(contractId, accessToken)
+    if (retakeModeOf(status) === 'new') {
+      if (!allowNew) {
+        throw new ContractError(
+          'RETAKE_AS_NEW',
+          '이 계약서는 새 항목으로 올라가요. 안내를 확인한 뒤 다시 눌러 주세요.',
+        )
+      }
+      return uploadContract(upload, accessToken)
+    }
+    previousAttemptId = status.analysisAttemptId!
+  }
   try {
     const files = await putFiles(upload, accessToken)
-    return await post<UploadResult>(
+    upload.retakeRequest = { contractId, previousAttemptId }
+    const result = await post<UploadResult>(
       `/v1/contracts/${encodeURIComponent(contractId)}/analyses`,
       accessToken,
-      {
-        previousAttemptId: analysisAttemptId,
-        files,
-        consentDocumentIds: [upload.consentDocumentId],
-      },
+      { previousAttemptId, files, consentDocumentIds: [upload.consentDocumentId] },
     )
+    upload.retakeRequest = null
+    return result
   } catch (e) {
+    // 서버가 답을 줬으면(성공이 아닌 응답) 접수 여부를 아니까 잊는다. 네트워크 오류면 다음에 그대로 다시 보낸다
+    if (e instanceof ApiError) upload.retakeRequest = null
     throw toUploadError(e, upload)
   }
 }
