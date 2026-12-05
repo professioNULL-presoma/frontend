@@ -13,6 +13,7 @@ import { Button } from '../components/Button'
 import { Icon } from '../components/Icon'
 import { IssueCard } from '../components/IssueCard'
 import { TopBar } from '../components/TopBar'
+import { AllFindingsView } from './AllFindingsView'
 import { formatWon, propertyTypeLabel } from '../data/analysisResult'
 import { formatDate } from './HistoryScreen'
 import './ResultScreen.css'
@@ -213,6 +214,10 @@ type Props = {
   onPicksChange: (findingIds: string[]) => void
   /** 07 집주인에게 물어볼 질문 */
   onShowQuestions: () => void
+  /** 'all'이면 06-1 전체 항목. 같은 결과 데이터를 쓴다 */
+  view?: 'summary' | 'all'
+  /** 06-1 전체 항목으로 */
+  onShowAll?: () => void
   /** 아직 결과가 없으면(409) 05 진행 화면으로 */
   onNotReady: (contractId: string) => void
   onUnauthorized: () => void
@@ -231,6 +236,8 @@ export function ResultScreen({
   picked,
   onPicksChange,
   onShowQuestions,
+  view = 'summary',
+  onShowAll,
   onNotReady,
   onUnauthorized,
 }: Props) {
@@ -269,6 +276,16 @@ export function ResultScreen({
     setAttempt((n) => n + 1)
   }, [])
 
+  if (state.kind === 'ready' && view === 'all')
+    return (
+      <AllFindingsView
+        analysis={state.analysis}
+        picked={picked}
+        onPicksChange={onPicksChange}
+        onBack={onBack}
+        onShowQuestions={onShowQuestions}
+      />
+    )
   if (state.kind === 'ready')
     return (
       <ResultView
@@ -277,12 +294,13 @@ export function ResultScreen({
         picked={picked}
         onPicksChange={onPicksChange}
         onShowQuestions={onShowQuestions}
+        onShowAll={onShowAll}
       />
     )
 
   return (
     <div className="result">
-      <TopBar title="분석 결과" onBack={onBack} />
+      <TopBar title={view === 'all' ? '전체 항목' : '분석 결과'} onBack={onBack} />
       {state.kind === 'loading' ? (
         <p className="t-body-2 result__muted result__status" aria-busy="true">
           결과를 불러오고 있어요
