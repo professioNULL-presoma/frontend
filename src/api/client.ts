@@ -35,5 +35,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
       message,
     )
   }
+  // 204 No Content (예: DELETE) 는 본문이 없다
+  if (res.status === 204) return undefined as T
   return (await res.json()) as T
 }

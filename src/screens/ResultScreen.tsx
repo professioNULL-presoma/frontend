@@ -40,15 +40,29 @@ type ViewProps = {
   analysis: Analysis
   onBack?: () => void
   onShowQuestions?: (findingIds: string[]) => void
+  /** 고른 질문(findingId)을 밖에서 들고 있을 때. 07 질문 화면과 같이 쓴다 */
+  picked?: string[]
+  onPicksChange?: (findingIds: string[]) => void
   /** 06-1 전체 항목 보기 (아직 없음) */
   onShowAll?: () => void
 }
 
 /** 06 분석 결과 */
-export function ResultView({ analysis, onBack, onShowQuestions, onShowAll }: ViewProps) {
-  const [questions, setQuestions] = useState<string[]>([])
-  const toggleQuestion = (id: string) =>
-    setQuestions((q) => (q.includes(id) ? q.filter((x) => x !== id) : [...q, id]))
+export function ResultView({
+  analysis,
+  onBack,
+  onShowQuestions,
+  onShowAll,
+  picked,
+  onPicksChange,
+}: ViewProps) {
+  const [ownPicks, setOwnPicks] = useState<string[]>([])
+  const questions = picked ?? ownPicks
+  const toggleQuestion = (id: string) => {
+    const next = questions.includes(id) ? questions.filter((x) => x !== id) : [...questions, id]
+    if (onPicksChange) onPicksChange(next)
+    else setOwnPicks(next)
+  }
 
   const { findings, conditions } = analysis
   const cautionCount = count(findings, 'CAUTION')
@@ -195,6 +209,10 @@ type Props = {
   contractId: string
   accessToken: string
   onBack: () => void
+  picked: string[]
+  onPicksChange: (findingIds: string[]) => void
+  /** 07 집주인에게 물어볼 질문 */
+  onShowQuestions: () => void
   /** 아직 결과가 없으면(409) 05 진행 화면으로 */
   onNotReady: (contractId: string) => void
   onUnauthorized: () => void
@@ -210,6 +228,9 @@ export function ResultScreen({
   contractId,
   accessToken,
   onBack,
+  picked,
+  onPicksChange,
+  onShowQuestions,
   onNotReady,
   onUnauthorized,
 }: Props) {
@@ -248,7 +269,16 @@ export function ResultScreen({
     setAttempt((n) => n + 1)
   }, [])
 
-  if (state.kind === 'ready') return <ResultView analysis={state.analysis} onBack={onBack} />
+  if (state.kind === 'ready')
+    return (
+      <ResultView
+        analysis={state.analysis}
+        onBack={onBack}
+        picked={picked}
+        onPicksChange={onPicksChange}
+        onShowQuestions={onShowQuestions}
+      />
+    )
 
   return (
     <div className="result">

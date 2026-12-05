@@ -82,6 +82,9 @@ describe('ResultScreen', () => {
       contractId: 'c-1',
       accessToken: 't',
       onBack: vi.fn(),
+      picked: [],
+      onPicksChange: vi.fn(),
+      onShowQuestions: vi.fn(),
       onNotReady: vi.fn(),
       onUnauthorized: vi.fn(),
     }
