@@ -82,7 +82,7 @@ export type SignupRequest = {
   email: string
   password: string
   nickname: string
-  /** 약관 조회(GET /consent-documents/SIGNUP_PRIVACY)에서 받은 data.id */
+  /** 약관 조회(GET /v1/consent-documents?scope=signup)에서 받은 가입 문서 id */
   consentDocumentIds: string[]
 }
 type CreatedUser = { id: string; email: string; nickname: string; createdAt: string }
@@ -158,24 +158,4 @@ export async function login(body: LoginRequest): Promise<LoginData> {
   return res.data
 }
 
-// 세션: 탭을 닫으면 사라지는 sessionStorage 에 둔다 (뼈대 단계).
-const KEY = 'jipsa.session'
-export type Session = { accessToken: string; nickname: string }
-
-export function saveSession(data: LoginData) {
-  sessionStorage.setItem(
-    KEY,
-    JSON.stringify({ accessToken: data.accessToken, nickname: data.user.nickname }),
-  )
-}
-export function loadSession(): Session | null {
-  try {
-    const raw = sessionStorage.getItem(KEY)
-    return raw ? (JSON.parse(raw) as Session) : null
-  } catch {
-    return null
-  }
-}
-export function clearSession() {
-  sessionStorage.removeItem(KEY)
-}
+export { clearSession, loadSession, saveSession, type Session } from './session'
