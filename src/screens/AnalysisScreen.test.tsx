@@ -6,7 +6,7 @@ import {
   type ContractSummary,
   type ProcessingStatus,
 } from '../api/contracts'
-import { AnalysisScreen, POLL_MS } from './AnalysisScreen'
+import { AnalysisScreen, POLL_MS, PUBLISH_WAIT_TRIES } from './AnalysisScreen'
 
 // 상태 조회만 가짜로 바꾼다
 vi.mock('../api/contracts', async (importOriginal) => ({
@@ -63,6 +63,33 @@ describe('AnalysisScreen', () => {
     await act(() => vi.advanceTimersByTimeAsync(POLL_MS))
     expect(props.onCompleted).toHaveBeenCalledWith('c-1')
     expect(lookup).toHaveBeenCalledTimes(3)
+  })
+
+  it('waits instead of bouncing to the result while the result is not published', async () => {
+    vi.useFakeTimers()
+    const done = (hasResult: boolean) => ({ ...summary('COMPLETED'), hasResult })
+    lookup.mockResolvedValueOnce(done(false)).mockResolvedValue(done(true))
+    const props = setup()
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(props.onCompleted).not.toHaveBeenCalled()
+    expect(screen.getByText('분석을 마치고 결과를 정리하고 있어요')).toBeInTheDocument()
+    expect(within(screen.getByRole('list')).getAllByText('완료')).toHaveLength(3)
+    await act(() => vi.advanceTimersByTimeAsync(POLL_MS))
+    expect(props.onCompleted).toHaveBeenCalledWith('c-1')
+  })
+
+  it('stops waiting for an unpublished result and offers a retry', async () => {
+    vi.useFakeTimers()
+    lookup.mockResolvedValue({ ...summary('COMPLETED'), hasResult: false })
+    const props = setup()
+    await act(() => vi.advanceTimersByTimeAsync(POLL_MS * (PUBLISH_WAIT_TRIES + 1)))
+    expect(lookup).toHaveBeenCalledTimes(PUBLISH_WAIT_TRIES + 1)
+    expect(screen.getByRole('alert')).toHaveTextContent('결과를 아직 불러올 수 없어요')
+    expect(props.onCompleted).not.toHaveBeenCalled()
+    vi.useRealTimers()
+    lookup.mockResolvedValue({ ...summary('COMPLETED'), hasResult: true })
+    await userEvent.click(screen.getByRole('button', { name: '다시 시도' }))
+    await vi.waitFor(() => expect(props.onCompleted).toHaveBeenCalledWith('c-1'))
   })
 
   it('stops asking when the screen closes', async () => {

@@ -296,7 +296,8 @@ async function findInList(contractId: string, accessToken: string): Promise<Cont
 
 /**
  * 계약서 하나의 현재 상태 — GET /api/v1/contracts/{id}.
- * 단건 API가 아직 배포되지 않은 서버(경로가 없어서 오류 코드 없는 404)에서는 목록에서 찾는다.
+ * 단건 API가 아직 배포되지 않은 서버에서는 목록에서 찾는다.
+ * 경로가 없으면 코드 없는 404이거나, 백엔드 공통 오류 처리기의 404 NOT_FOUND가 온다.
  */
 export async function getContractStatus(
   contractId: string,
@@ -317,7 +318,9 @@ export async function getContractStatus(
     if (e.status === 401) {
       throw new ContractError('UNAUTHORIZED', '로그인이 만료됐어요. 다시 로그인해 주세요.')
     }
-    if (e.status === 404 && !e.code) return findInList(contractId, accessToken)
+    // CONTRACT_NOT_FOUND(없는 계약서)는 아래에서 그대로 알린다
+    if (e.status === 404 && (!e.code || e.code === 'NOT_FOUND'))
+      return findInList(contractId, accessToken)
     if (e.code) throw new ContractError(e.code, e.serverMessage ?? '계약서를 찾을 수 없어요.')
     throw e
   }

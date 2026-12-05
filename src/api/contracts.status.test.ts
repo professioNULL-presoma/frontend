@@ -69,6 +69,29 @@ describe('getContractStatus (server)', () => {
     expect(fetchMock.mock.calls[1]?.[0]).toMatch(/\/contracts$/)
   })
 
+  it('falls back to the list when the server answers an unknown path with NOT_FOUND', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        json(404, {
+          success: false,
+          data: null,
+          error: { code: 'NOT_FOUND', message: '요청한 경로를 찾을 수 없어요.' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        json(200, {
+          success: true,
+          data: [{ id: 'c-1', title: '가상', processingStatus: 'REVIEWING', createdAt: 'x' }],
+          error: null,
+        }),
+      )
+    const { getContractStatus } = await loadServerMode()
+    await expect(getContractStatus('c-1', 't')).resolves.toMatchObject({
+      processingStatus: 'REVIEWING',
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
   it('passes on CONTRACT_NOT_FOUND from the server', async () => {
     fetchMock.mockResolvedValue(
       json(404, {
