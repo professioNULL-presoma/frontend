@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import logo from '../assets/brand/logo.png'
 import './AppShell.css'
 
 const steps = [
@@ -12,7 +13,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="shell">
       <aside className="shell__side shell__side--left" aria-label="서비스 소개">
-        <p className="t-h1 shell__brand">집사</p>
+        <img className="shell__logo" src={logo} alt="집사" width={160} height={150} />
         <p className="t-h2">
           처음 보는 계약서,
           <br />

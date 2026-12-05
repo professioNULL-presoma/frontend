@@ -45,8 +45,9 @@
     display: none;
   }
 }
-.shell__brand {
-  color: var(--color-blue-500);
+.shell__logo {
+  width: 160px;
+  height: auto;
 }
 .shell__sub {
   color: var(--color-grey-700);

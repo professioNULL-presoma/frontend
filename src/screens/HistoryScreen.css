@@ -21,14 +21,10 @@
   padding: 0 var(--space-4) 0 var(--space-6);
 }
 .history__logo {
-  display: grid;
   flex: none;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-s);
-  background: var(--color-blue-500);
-  color: var(--color-white);
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
 }
 .history__brand {
   margin: 0;

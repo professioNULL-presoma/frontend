@@ -3,6 +3,7 @@ import { ContractError, listContracts, type ContractSummary } from '../api/contr
 import { Button } from '../components/Button'
 import { Icon } from '../components/Icon'
 import { StatusBadge, statusView } from '../components/StatusBadge'
+import logoSymbol from '../assets/brand/logo-symbol.png'
 import { TabBar } from '../components/TabBar'
 import './HistoryScreen.css'
 
@@ -105,10 +106,7 @@ export function HistoryScreen({
   return (
     <div className="history">
       <header className="history__top">
-        {/* 로고 자리: 로고가 나오면 이 칸만 이미지로 바꾼다 */}
-        <span className="history__logo" aria-hidden="true">
-          <Icon name="home" size={18} strokeWidth={2} />
-        </span>
+        <img className="history__logo" src={logoSymbol} alt="" width={36} height={36} />
         <h1 className="t-title-1 history__brand">집사</h1>
         <button type="button" className="history__logout t-label-m" onClick={onLogout}>
           로그아웃
