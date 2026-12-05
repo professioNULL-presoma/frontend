@@ -25,10 +25,15 @@ type Props = {
 
 /** 상태를 다시 물어보는 간격 */
 export const POLL_MS = 3000
+/** 분석은 끝났는데 결과가 아직 공개되지 않았을 때 기다리는 횟수 (3초 × 10 = 30초) */
+export const PUBLISH_WAIT_TRIES = 10
 
 type State =
   | { kind: 'loading' }
   | { kind: 'progress'; status: ProcessingStatus }
+  /** 분석은 끝났지만 결과가 아직 공개되지 않음 (COMPLETED + hasResult false) */
+  | { kind: 'publishing' }
+  | { kind: 'unpublished' }
   | { kind: 'retake'; pages: number[] }
   | { kind: 'failed'; reason: string | null }
   | { kind: 'error'; message: string }
@@ -83,13 +88,24 @@ export function AnalysisScreen({
   useEffect(() => {
     let cancelled = false
     let timer: ReturnType<typeof setTimeout> | undefined
+    let publishTries = 0
 
     const poll = async () => {
       try {
         const contract = await getContractStatus(contractId, accessToken)
         const status = contract.processingStatus
         if (cancelled) return
-        if (status === 'COMPLETED') return handlers.current.onCompleted(contractId)
+        // 목록에서 찾은 경우(hasResult 없음)는 결과가 있다고 본다
+        if (status === 'COMPLETED' && contract.hasResult !== false)
+          return handlers.current.onCompleted(contractId)
+        if (status === 'COMPLETED') {
+          // 결과 화면으로 보내면 409로 다시 여기로 와서 화면이 반복된다 → 여기서 기다린다
+          publishTries += 1
+          if (publishTries > PUBLISH_WAIT_TRIES) return setState({ kind: 'unpublished' })
+          setState({ kind: 'publishing' })
+          timer = setTimeout(() => void poll(), POLL_MS)
+          return
+        }
         if (status === 'RETAKE_REQUIRED')
           return setState({ kind: 'retake', pages: contract.retakePages ?? [] })
         if (status === 'FAILED')
@@ -184,8 +200,16 @@ export function AnalysisScreen({
     )
   }
 
-  const current = state.kind === 'progress' ? stepIndex(state.status) : -1
-  const doing = STEPS[current]?.doing ?? '곧 분석을 시작해요'
+  const current =
+    state.kind === 'progress'
+      ? stepIndex(state.status)
+      : state.kind === 'publishing' || state.kind === 'unpublished'
+        ? STEPS.length
+        : -1
+  const doing =
+    state.kind === 'publishing'
+      ? '분석을 마치고 결과를 정리하고 있어요'
+      : (STEPS[current]?.doing ?? '곧 분석을 시작해요')
 
   return (
     <div className="analysis">
@@ -202,9 +226,13 @@ export function AnalysisScreen({
           </p>
         </div>
 
-        {state.kind === 'error' ? (
+        {state.kind === 'error' || state.kind === 'unpublished' ? (
           <div className="analysis__error" role="alert">
-            <p className="t-title-2">{state.message}</p>
+            <p className="t-title-2">
+              {state.kind === 'error'
+                ? state.message
+                : '분석은 끝났는데 결과를 아직 불러올 수 없어요.'}
+            </p>
             <Button variant="secondary" size="m" onClick={retry}>
               다시 시도
             </Button>
@@ -238,7 +266,7 @@ export function AnalysisScreen({
           </ol>
         )}
 
-        {state.kind !== 'error' && (
+        {state.kind !== 'error' && state.kind !== 'unpublished' && (
           <p className="t-body-3 analysis__muted" aria-live="polite">
             {doing}
           </p>
