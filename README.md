@@ -48,7 +48,7 @@ docs/
   design-harness.md    집사 화면 규칙 (화면 틀·탭바·상태 화면·배지·문구)
 scripts/               토큰 생성, 디자인 규칙 검사, git 훅 설정
 src/
-  assets/brand/        로고 (logo-symbol.svg 등)
+  assets/brand/        로고 (logo.png, logo-symbol.png, 원본은 source/)
   api/                 백엔드 API 호출 (client.ts, health.ts)
   components/          공통 컴포넌트 — Name.tsx / Name.css / Name.test.tsx
   data/                화면 데이터 타입과 목데이터
