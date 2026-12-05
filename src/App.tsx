@@ -9,7 +9,6 @@ import {
 } from './api/contracts'
 import { AppShell } from './components/AppShell'
 import { ServerStatus } from './components/ServerStatus'
-import { mockAnalysisResult } from './data/analysisResult'
 import { AnalysisScreen } from './screens/AnalysisScreen'
 import { TAB_HASH, type Tab } from './components/TabBar'
 import { ComingSoonScreen } from './screens/ComingSoonScreen'
@@ -27,29 +26,34 @@ const routes: Record<string, Route> = {
   '#/login': 'login',
   '#/signup': 'signup',
   '#/upload': 'upload',
-  '#/result': 'result',
   '#/consult': 'consult',
   '#/benefits': 'benefits',
   '#/my': 'my',
 }
 const ANALYSIS_PREFIX = '#/analysis/'
+const RESULT_PREFIX = '#/result/'
 const readRoute = (hash: string): Route =>
-  hash.startsWith(ANALYSIS_PREFIX) ? 'analysis' : (routes[hash] ?? 'history')
-/** #/analysis/{contractId} 의 id */
-const readContractId = (hash: string) => decodeURIComponent(hash.slice(ANALYSIS_PREFIX.length))
+  hash.startsWith(ANALYSIS_PREFIX)
+    ? 'analysis'
+    : hash.startsWith(RESULT_PREFIX) && hash.length > RESULT_PREFIX.length
+      ? 'result'
+      : (routes[hash] ?? 'history')
+/** #/analysis/{contractId}, #/result/{contractId} 의 id */
+const readContractId = (hash: string) => decodeURIComponent(hash.replace(/^#\/\w+\//, ''))
+const toAnalysis = (contractId: string) => `${ANALYSIS_PREFIX}${encodeURIComponent(contractId)}`
+const toResult = (contractId: string) => `${RESULT_PREFIX}${encodeURIComponent(contractId)}`
 
 const go = (hash: string) => {
   location.hash = hash
 }
-const goToAnalysis = (contractId: string) =>
-  go(`${ANALYSIS_PREFIX}${encodeURIComponent(contractId)}`)
+const goToAnalysis = (contractId: string) => go(toAnalysis(contractId))
 const loginRequired = ['TOKEN_EXPIRED', 'INVALID_TOKEN', 'AUTHENTICATION_REQUIRED', 'UNAUTHORIZED']
 type PendingUpload = { selectedFiles: readonly File[]; upload: ContractUpload }
 type Props = { maskContractFiles?: MaskContractFiles }
 
 // 라우터 도입 전 임시 해시 라우팅: #/login 로그인, #/signup 회원가입, #/ 내역(홈), #/upload 계약서 등록,
 // 하단 탭: #/consult 상담(준비 중), #/benefits 청년 주거 혜택(준비 중), #/my 마이페이지,
-// #/analysis/{id} 분석 진행·다시 찍기(05·05-1), #/result 결과
+// #/analysis/{id} 분석 진행·다시 찍기(05·05-1), #/result/{id} 결과(06)
 // 로그인하지 않았으면 어느 주소로 들어와도 로그인 화면을 보여준다.
 export function App({ maskContractFiles }: Props = {}) {
   // 주소 전체를 상태로 둬서 #/analysis/a → #/analysis/b 처럼 같은 화면 안에서 바뀌어도 다시 그린다
@@ -154,9 +158,8 @@ export function App({ maskContractFiles }: Props = {}) {
         accessToken={session.accessToken}
         nickname={session.nickname}
         registeredId={registeredId}
-        // TODO: 분석 결과 API(GET /contracts/{id}/analysis) 연결 전까지 결과는 목데이터
-        onOpen={() => go('#/result')}
-        onTrack={(contract) => goToAnalysis(contract.id)}
+        onOpen={(c) => go(toResult(c.id))}
+        onTrack={(c) => go(toAnalysis(c.id))}
         onNew={startNew}
         onSelectTab={selectTab}
         onUnauthorized={logout}
@@ -194,14 +197,21 @@ export function App({ maskContractFiles }: Props = {}) {
         key={readContractId(hash)}
         contractId={readContractId(hash)}
         accessToken={session.accessToken}
-        // TODO: 분석 결과 API(GET /contracts/{id}/analysis) 연결 전까지 결과는 목데이터
-        onCompleted={() => go('#/result')}
+        onCompleted={(id) => go(toResult(id))}
         onRetake={() => go('#/upload')}
         onHome={() => go('#/')}
         onUnauthorized={logout}
       />
     ) : (
-      <ResultScreen result={mockAnalysisResult} onBack={() => go('#/')} />
+      <ResultScreen
+        key={readContractId(hash)}
+        contractId={readContractId(hash)}
+        accessToken={session.accessToken}
+        onBack={() => go('#/')}
+        // 아직 결과가 없으면 진행 화면에서 기다린다 (뒤로 가기로 이 주소에 다시 오지 않게 바꿔 끼운다)
+        onNotReady={(id) => location.replace(toAnalysis(id))}
+        onUnauthorized={logout}
+      />
     )
 
   return (
