@@ -2,7 +2,14 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { App } from './App'
 import { saveSession } from './api/auth'
-import { ContractError, getContractStatus, listContracts, uploadContract } from './api/contracts'
+import {
+  checkRetake,
+  ContractError,
+  getContractStatus,
+  listContracts,
+  retakeContract,
+  uploadContract,
+} from './api/contracts'
 
 vi.mock('./api/contracts', { spy: true })
 vi.mock('./components/ServerStatus', () => ({ ServerStatus: () => null }))
@@ -105,4 +112,64 @@ it('keeps one upload active across browser back, then opens analysis after a suc
   expect(submit.mock.calls[1]?.[0]).toBe(submit.mock.calls[0]?.[0])
   await user.click(screen.getByRole('button', { name: '내역에서 기다리기' }))
   await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('계약서가 등록됐어요.'))
+})
+
+describe('retake (#/retake/{id})', () => {
+  const masked = new File(['masked fixture'], 'masked.pdf', { type: 'application/pdf' })
+  const mask = vi.fn(async () => [masked])
+  const status = {
+    id: 'contract-9',
+    title: null,
+    processingStatus: 'UPLOADED' as const,
+    createdAt: '2026-12-01T00:00:00Z',
+  }
+  beforeEach(() => {
+    history.replaceState(null, '', '#/retake/contract-9')
+    vi.mocked(getContractStatus).mockResolvedValue(status)
+  })
+
+  it('uploads again into the same contract and follows its analysis', async () => {
+    const upload = vi.mocked(uploadContract).mockClear()
+    const retake = vi.mocked(retakeContract).mockResolvedValueOnce({ contractId: 'contract-9' })
+    render(<App maskContractFiles={mask} />)
+    Object.defineProperty(screen.getByRole('main'), 'scrollTo', { value: vi.fn() })
+    expect(screen.getByRole('heading', { name: '다시 올리기' })).toBeInTheDocument()
+    const user = userEvent.setup()
+    await selectContract(user)
+    await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
+    await screen.findByRole('heading', { name: '분석 중' })
+    expect(location.hash).toBe('#/analysis/contract-9')
+    expect(retake).toHaveBeenCalledWith('contract-9', expect.anything(), 'test-token', {
+      allowNew: false,
+    })
+    expect(upload).not.toHaveBeenCalled()
+  })
+
+  it('warns before a retake becomes a new contract on servers without the single API', async () => {
+    vi.mocked(checkRetake).mockResolvedValueOnce('new')
+    const retake = vi.mocked(retakeContract).mockResolvedValueOnce({ contractId: 'contract-10' })
+    render(<App maskContractFiles={mask} />)
+    Object.defineProperty(screen.getByRole('main'), 'scrollTo', { value: vi.fn() })
+    expect(await screen.findByText(/내역에 새 계약서로 추가돼요/)).toBeInTheDocument()
+    const user = userEvent.setup()
+    await selectContract(user)
+    await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
+    await screen.findByRole('heading', { name: '분석 중' })
+    expect(retake).toHaveBeenCalledWith('contract-9', expect.anything(), 'test-token', {
+      allowNew: true,
+    })
+  })
+
+  it('shows the current state when someone already uploaded again (409)', async () => {
+    vi.mocked(retakeContract).mockRejectedValueOnce(
+      new ContractError('ANALYSIS_IN_PROGRESS', '이미 계약서를 분석하고 있어요.'),
+    )
+    render(<App maskContractFiles={mask} />)
+    Object.defineProperty(screen.getByRole('main'), 'scrollTo', { value: vi.fn() })
+    const user = userEvent.setup()
+    await selectContract(user)
+    await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
+    await screen.findByRole('heading', { name: '분석 중' })
+    expect(location.hash).toBe('#/analysis/contract-9')
+  })
 })
