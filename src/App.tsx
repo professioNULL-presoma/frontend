@@ -11,19 +11,21 @@ import { AppShell } from './components/AppShell'
 import { ServerStatus } from './components/ServerStatus'
 import { mockAnalysisResult } from './data/analysisResult'
 import { AnalysisScreen } from './screens/AnalysisScreen'
+import { ConsultScreen } from './screens/ConsultScreen'
 import { HistoryScreen } from './screens/HistoryScreen'
 import { LoginScreen } from './screens/LoginScreen'
 import { SignupScreen } from './screens/SignupScreen'
 import { ResultScreen } from './screens/ResultScreen'
 import { UploadScreen } from './screens/UploadScreen'
 
-type Route = 'login' | 'signup' | 'history' | 'upload' | 'result' | 'analysis'
+type Route = 'login' | 'signup' | 'history' | 'upload' | 'result' | 'analysis' | 'consult'
 
 const routes: Record<string, Route> = {
   '#/login': 'login',
   '#/signup': 'signup',
   '#/upload': 'upload',
   '#/result': 'result',
+  '#/consult': 'consult',
 }
 const ANALYSIS_PREFIX = '#/analysis/'
 const readRoute = (hash: string): Route =>
@@ -41,6 +43,7 @@ type PendingUpload = { selectedFiles: readonly File[]; upload: ContractUpload }
 type Props = { maskContractFiles?: MaskContractFiles }
 
 // 라우터 도입 전 임시 해시 라우팅: #/login 로그인, #/signup 회원가입, #/ 내역(홈), #/upload 계약서 등록,
+// #/consult 상담(준비 중, 하단 탭),
 // #/analysis/{id} 분석 진행·다시 찍기(05·05-1), #/result 결과
 // 로그인하지 않았으면 어느 주소로 들어와도 로그인 화면을 보여준다.
 export function App({ maskContractFiles }: Props = {}) {
@@ -148,9 +151,12 @@ export function App({ maskContractFiles }: Props = {}) {
           setRegisteredId(undefined)
           go('#/upload')
         }}
+        onConsult={() => go('#/consult')}
         onLogout={logout}
         onUnauthorized={logout}
       />
+    ) : route === 'consult' ? (
+      <ConsultScreen onHome={() => go('#/')} onNew={() => go('#/upload')} />
     ) : route === 'analysis' ? (
       <AnalysisScreen
         key={readContractId(hash)}

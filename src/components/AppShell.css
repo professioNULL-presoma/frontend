@@ -38,6 +38,11 @@
     border-radius: var(--radius-4xl);
     background: var(--color-white);
     box-shadow: var(--shadow-3);
+    /* 둥근 폰 틀 오른쪽에 스크롤바가 튀어나와 보이지 않게 숨긴다 (스크롤은 그대로 된다) */
+    scrollbar-width: none;
+  }
+  .shell__phone::-webkit-scrollbar {
+    display: none;
   }
 }
 .shell__brand {
