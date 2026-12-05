@@ -1,15 +1,4 @@
-.consult {
-  display: flex;
-  flex-direction: column;
-  height: 100dvh;
-  background: var(--color-white);
-}
-@media (min-width: 1024px) {
-  .consult {
-    height: calc(100dvh - 114px);
-  }
-}
-.consult__body {
+.soon {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -18,11 +7,13 @@
   gap: var(--space-2);
   padding: 0 var(--space-6) var(--space-10);
   text-align: center;
+  white-space: pre-line;
 }
-.consult__body p {
+.soon h2,
+.soon p {
   margin: 0;
 }
-.consult__icon {
+.soon__icon {
   display: grid;
   place-items: center;
   width: 56px;
@@ -32,6 +23,6 @@
   background: var(--color-blue-50);
   color: var(--color-blue-500);
 }
-.consult__muted {
+.soon__muted {
   color: var(--color-grey-600);
 }

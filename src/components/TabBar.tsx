@@ -1,30 +1,49 @@
-import { Icon } from './Icon'
+import { Icon, type IconName } from './Icon'
 import './TabBar.css'
 
-export type Tab = 'home' | 'consult'
+export type Tab = 'home' | 'consult' | 'rent' | 'my'
+
+/** 탭 화면 주소. App 의 해시 라우팅과 같게 둔다 */
+export const TAB_HASH: Record<Tab, string> = {
+  home: '#/',
+  consult: '#/consult',
+  rent: '#/rent',
+  my: '#/my',
+}
 
 type Props = {
   active: Tab
-  onHome: () => void
+  onSelect: (tab: Tab) => void
   onNew: () => void
-  onConsult: () => void
 }
 
+const item = (tab: Tab, label: string, icon: IconName) => ({ tab, label, icon })
+const LEFT = [item('home', '홈', 'home'), item('consult', '상담', 'chat')]
+const RIGHT = [item('rent', '월세', 'wallet'), item('my', '마이페이지', 'user')]
+
 /**
- * toss.md tab-bar: 하단 floating 탭바. 홈 · 새 분석(가운데) · 상담(준비 중) 3개.
- * 가운데 새 분석은 화면이 아니라 등록 화면으로 가는 동작이라 강조 버튼으로 둔다.
+ * toss.md tab-bar(floating) · docs/design-harness.md 5절.
+ * 홈 · 상담 · 새 분석(가운데) · 월세 · 마이페이지. 가운데 새 분석은 화면이 아니라 등록 화면으로 가는 동작이라 파랗게 강조한다.
  */
-export function TabBar({ active, onHome, onNew, onConsult }: Props) {
-  return (
-    <nav className="tabbar" aria-label="주요 메뉴">
+export function TabBar({ active, onSelect, onNew }: Props) {
+  const tabButton = ({ tab, label, icon }: ReturnType<typeof item>) => {
+    const on = active === tab
+    return (
       <button
+        key={tab}
         type="button"
         className="tabbar__item t-caption"
-        aria-current={active === 'home' ? 'page' : undefined}
-        onClick={onHome}
+        aria-current={on ? 'page' : undefined}
+        onClick={() => onSelect(tab)}
       >
-        <Icon name="home" strokeWidth={active === 'home' ? 2 : 1.5} />홈
+        <Icon name={icon} strokeWidth={on ? 2 : 1.5} />
+        {label}
       </button>
+    )
+  }
+  return (
+    <nav className="tabbar" aria-label="주요 메뉴">
+      {LEFT.map(tabButton)}
       <button
         type="button"
         className="tabbar__item tabbar__item--new t-caption"
@@ -36,15 +55,7 @@ export function TabBar({ active, onHome, onNew, onConsult }: Props) {
         </span>
         새 분석
       </button>
-      <button
-        type="button"
-        className="tabbar__item t-caption"
-        aria-current={active === 'consult' ? 'page' : undefined}
-        onClick={onConsult}
-      >
-        <Icon name="chat" strokeWidth={active === 'consult' ? 2 : 1.5} />
-        상담
-      </button>
+      {RIGHT.map(tabButton)}
     </nav>
   )
 }

@@ -11,14 +11,17 @@ import { AppShell } from './components/AppShell'
 import { ServerStatus } from './components/ServerStatus'
 import { mockAnalysisResult } from './data/analysisResult'
 import { AnalysisScreen } from './screens/AnalysisScreen'
-import { ConsultScreen } from './screens/ConsultScreen'
+import { TAB_HASH, type Tab } from './components/TabBar'
+import { ComingSoonScreen } from './screens/ComingSoonScreen'
+import { MyPageScreen } from './screens/MyPageScreen'
 import { HistoryScreen } from './screens/HistoryScreen'
 import { LoginScreen } from './screens/LoginScreen'
 import { SignupScreen } from './screens/SignupScreen'
 import { ResultScreen } from './screens/ResultScreen'
 import { UploadScreen } from './screens/UploadScreen'
 
-type Route = 'login' | 'signup' | 'history' | 'upload' | 'result' | 'analysis' | 'consult'
+type Route =
+  'login' | 'signup' | 'history' | 'upload' | 'result' | 'analysis' | 'consult' | 'rent' | 'my'
 
 const routes: Record<string, Route> = {
   '#/login': 'login',
@@ -26,6 +29,8 @@ const routes: Record<string, Route> = {
   '#/upload': 'upload',
   '#/result': 'result',
   '#/consult': 'consult',
+  '#/rent': 'rent',
+  '#/my': 'my',
 }
 const ANALYSIS_PREFIX = '#/analysis/'
 const readRoute = (hash: string): Route =>
@@ -43,7 +48,7 @@ type PendingUpload = { selectedFiles: readonly File[]; upload: ContractUpload }
 type Props = { maskContractFiles?: MaskContractFiles }
 
 // 라우터 도입 전 임시 해시 라우팅: #/login 로그인, #/signup 회원가입, #/ 내역(홈), #/upload 계약서 등록,
-// #/consult 상담(준비 중, 하단 탭),
+// 하단 탭: #/consult 상담(준비 중), #/rent 월세 정보(준비 중), #/my 마이페이지,
 // #/analysis/{id} 분석 진행·다시 찍기(05·05-1), #/result 결과
 // 로그인하지 않았으면 어느 주소로 들어와도 로그인 화면을 보여준다.
 export function App({ maskContractFiles }: Props = {}) {
@@ -79,6 +84,11 @@ export function App({ maskContractFiles }: Props = {}) {
     clearSession()
     setSession(null)
   }, [])
+  const startNew = () => {
+    setRegisteredId(undefined)
+    go('#/upload')
+  }
+  const selectTab = (tab: Tab) => go(TAB_HASH[tab])
 
   const onAuthed = (data: LoginData) => {
     setLoginNotice(undefined)
@@ -147,16 +157,38 @@ export function App({ maskContractFiles }: Props = {}) {
         // TODO: 분석 결과 API(GET /contracts/{id}/analysis) 연결 전까지 결과는 목데이터
         onOpen={() => go('#/result')}
         onTrack={(contract) => goToAnalysis(contract.id)}
-        onNew={() => {
-          setRegisteredId(undefined)
-          go('#/upload')
-        }}
-        onConsult={() => go('#/consult')}
-        onLogout={logout}
+        onNew={startNew}
+        onSelectTab={selectTab}
         onUnauthorized={logout}
       />
     ) : route === 'consult' ? (
-      <ConsultScreen onHome={() => go('#/')} onNew={() => go('#/upload')} />
+      <ComingSoonScreen
+        active="consult"
+        icon="chat"
+        heading="전문가 상담은 준비 중이에요"
+        description={'분석 결과를 보고 더 궁금한 점을\n전문가에게 물어볼 수 있게 준비하고 있어요.'}
+        onSelect={selectTab}
+        onNew={startNew}
+      />
+    ) : route === 'rent' ? (
+      <ComingSoonScreen
+        active="rent"
+        icon="wallet"
+        heading="월세 정보는 준비 중이에요"
+        description={'부산 청년 월세 지원 정보를\n한곳에 모아 보여 드릴게요.'}
+        onSelect={selectTab}
+        onNew={startNew}
+      />
+    ) : route === 'my' ? (
+      <MyPageScreen
+        nickname={session.nickname}
+        onLogout={() => {
+          logout()
+          go('#/')
+        }}
+        onSelect={selectTab}
+        onNew={startNew}
+      />
     ) : route === 'analysis' ? (
       <AnalysisScreen
         key={readContractId(hash)}

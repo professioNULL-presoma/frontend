@@ -29,6 +29,11 @@ const paths = {
     'M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
   ],
   chat: ['M7.9 20A9 9 0 1 0 4 16.1L2 22Z'],
+  wallet: [
+    'M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1',
+    'M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4',
+  ],
+  user: ['M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2'],
   refresh: [
     'M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8',
     'M21 3v5h-5',
@@ -74,6 +79,7 @@ export function Icon({ name, size = 24, strokeWidth = 1.5, ...rest }: Props) {
       {(name === 'info' || name === 'clock') && <circle cx="12" cy="12" r="10" />}
       {name === 'camera' && <circle cx="12" cy="13" r="3" />}
       {name === 'eye' && <circle cx="12" cy="12" r="3" />}
+      {name === 'user' && <circle cx="12" cy="7" r="4" />}
       {paths[name].map((d) => (
         <path key={d} d={d} />
       ))}

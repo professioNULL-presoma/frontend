@@ -17,8 +17,7 @@ const setup = () => {
     onOpen: vi.fn(),
     onTrack: vi.fn(),
     onNew: vi.fn(),
-    onConsult: vi.fn(),
-    onLogout: vi.fn(),
+    onSelectTab: vi.fn(),
     onUnauthorized: vi.fn(),
   }
   render(<HistoryScreen {...props} />)
@@ -70,17 +69,25 @@ describe('HistoryScreen', () => {
     expect(screen.getByRole('button', { name: '새 계약서 분석하기' })).toBeInTheDocument()
   })
 
-  it('keeps the logo, title and tab bar outside the scrolling list', async () => {
+  it('shows only the logo on top and the tab bar below the list', async () => {
     setMockContracts([c({})])
     const props = setup()
     expect(screen.getByRole('heading', { level: 1, name: '집사' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '로그아웃' })).not.toBeInTheDocument()
     const nav = screen.getByRole('navigation', { name: '주요 메뉴' })
+    expect(
+      within(nav)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['홈', '상담', '새 분석', '월세', '마이페이지'])
     expect(within(nav).getByRole('button', { name: '홈' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('heading', { name: '내 계약서' })).toBeInTheDocument()
     expect(await screen.findByText('1건')).toBeInTheDocument()
 
-    await userEvent.click(within(nav).getByRole('button', { name: '상담' }))
-    expect(props.onConsult).toHaveBeenCalledOnce()
+    await userEvent.click(within(nav).getByRole('button', { name: '마이페이지' }))
+    expect(props.onSelectTab).toHaveBeenCalledWith('my')
+    await userEvent.click(within(nav).getByRole('button', { name: '월세' }))
+    expect(props.onSelectTab).toHaveBeenCalledWith('rent')
     await userEvent.click(within(nav).getByRole('button', { name: '새 계약서 분석하기' }))
     expect(props.onNew).toHaveBeenCalledOnce()
   })

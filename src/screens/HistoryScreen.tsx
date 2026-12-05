@@ -3,8 +3,8 @@ import { ContractError, listContracts, type ContractSummary } from '../api/contr
 import { Button } from '../components/Button'
 import { Icon } from '../components/Icon'
 import { StatusBadge, statusView } from '../components/StatusBadge'
-import logoSymbol from '../assets/brand/logo-symbol.png'
-import { TabBar } from '../components/TabBar'
+import type { Tab } from '../components/TabBar'
+import { TabLayout } from '../components/TabLayout'
 import './HistoryScreen.css'
 
 type Props = {
@@ -15,9 +15,8 @@ type Props = {
   /** 분석 중·다시 찍기 계약서 → 05 진행 화면 */
   onTrack: (contract: ContractSummary) => void
   onNew: () => void
-  /** 하단 탭 · 상담(준비 중) */
-  onConsult: () => void
-  onLogout: () => void
+  /** 하단 탭: 다른 탭으로 (홈 탭은 목록 새로고침) */
+  onSelectTab: (tab: Tab) => void
   onUnauthorized: () => void
 }
 
@@ -42,8 +41,7 @@ export function HistoryScreen({
   onOpen,
   onTrack,
   onNew,
-  onConsult,
-  onLogout,
+  onSelectTab,
   onUnauthorized,
 }: Props) {
   const [state, setState] = useState<State>({ kind: 'loading' })
@@ -104,130 +102,130 @@ export function HistoryScreen({
   }, [waiting, refresh])
 
   return (
-    <div className="history">
-      <header className="history__top">
-        <img className="history__logo" src={logoSymbol} alt="" width={36} height={36} />
-        <h1 className="t-title-1 history__brand">집사</h1>
-        <button type="button" className="history__logout t-label-m" onClick={onLogout}>
-          로그아웃
-        </button>
-      </header>
-
-      <div className="history__head">
-        <h2 className="t-h3">
-          {nickname ? `${nickname}님이 ` : ''}확인한
-          <br />
-          계약서예요
-        </h2>
-        {state.kind === 'ready' &&
-          state.contracts.some((contract) => contract.id === registeredId) && (
-            <p className="t-body-2" role="status">
-              계약서가 등록됐어요.
-            </p>
-          )}
-        <div className="history__list-head">
-          <div className="history__list-title">
-            <h3 id="history-list-title" className="t-title-2">
-              내 계약서
-            </h3>
-            {state.kind === 'ready' && state.contracts.length > 0 && (
-              <span className="t-label-m history__muted tabular">{state.contracts.length}건</span>
+    <TabLayout
+      active="home"
+      onSelect={(tab) => (tab === 'home' ? void refresh() : onSelectTab(tab))}
+      onNew={onNew}
+    >
+      <div className="history">
+        <div className="history__head">
+          <h2 className="t-h3">
+            {nickname ? `${nickname}님이 ` : ''}확인한
+            <br />
+            계약서예요
+          </h2>
+          {state.kind === 'ready' &&
+            state.contracts.some((contract) => contract.id === registeredId) && (
+              <p className="t-body-2" role="status">
+                계약서가 등록됐어요.
+              </p>
             )}
+          <div className="history__list-head">
+            <div className="history__list-title">
+              <h3 id="history-list-title" className="t-title-2">
+                내 계약서
+              </h3>
+              {state.kind === 'ready' && state.contracts.length > 0 && (
+                <span className="t-label-m history__muted tabular">{state.contracts.length}건</span>
+              )}
+            </div>
+            <button
+              type="button"
+              className="history__refresh t-label-m"
+              onClick={() => void refresh()}
+              disabled={state.kind !== 'ready' || refreshing}
+              aria-busy={refreshing}
+            >
+              <Icon
+                name="refresh"
+                size={16}
+                strokeWidth={2}
+                className={refreshing ? 'history__spin' : undefined}
+              />
+              새로고침
+            </button>
           </div>
-          <button
-            type="button"
-            className="history__refresh t-label-m"
-            onClick={() => void refresh()}
-            disabled={state.kind !== 'ready' || refreshing}
-            aria-busy={refreshing}
-          >
-            <Icon
-              name="refresh"
-              size={16}
-              strokeWidth={2}
-              className={refreshing ? 'history__spin' : undefined}
-            />
-            새로고침
-          </button>
+        </div>
+
+        <div className="history__scroll">
+          {state.kind === 'loading' && (
+            <ul className="history__list" aria-busy="true" aria-label="내역 불러오는 중">
+              {[0, 1, 2].map((i) => (
+                <li key={i} className="history__skeleton" />
+              ))}
+            </ul>
+          )}
+
+          {state.kind === 'error' && (
+            <div className="history__empty" role="alert">
+              <p className="t-title-2">{state.message}</p>
+              <p className="t-body-3 history__muted">잠시 후 다시 시도해 주세요.</p>
+              <Button variant="secondary" size="m" onClick={() => void load()}>
+                다시 시도
+              </Button>
+            </div>
+          )}
+
+          {state.kind === 'ready' && state.contracts.length === 0 && (
+            <div className="history__empty">
+              <span className="history__empty-icon">
+                <Icon name="file" size={28} />
+              </span>
+              <p className="t-title-2">아직 분석한 계약서가 없어요</p>
+              <p className="t-body-3 history__muted">계약서를 찍어 올리면 여기에 모아둘게요.</p>
+              <Button size="m" onClick={onNew}>
+                계약서 분석하기
+              </Button>
+            </div>
+          )}
+
+          {state.kind === 'ready' && state.contracts.length > 0 && (
+            <ul className="history__list" aria-labelledby="history-list-title">
+              {state.contracts.map((c) => {
+                const v = statusView(c.processingStatus)
+                const title = c.title ?? '제목 없는 계약서'
+                const content = (
+                  <>
+                    <span className="history__icon">
+                      <Icon name="file" size={22} />
+                    </span>
+                    <span className="history__text">
+                      <span className="t-title-2">{title}</span>
+                      <span className="t-body-3 history__muted tabular">
+                        {formatDate(c.createdAt)} · {v.sub}
+                      </span>
+                    </span>
+                    <StatusBadge status={c.processingStatus} />
+                  </>
+                )
+                return (
+                  <li key={c.id}>
+                    <button
+                      type="button"
+                      className="history__row"
+                      onClick={() =>
+                        v.action === 'open'
+                          ? onOpen(c)
+                          : v.action === 'track'
+                            ? onTrack(c)
+                            : onNew()
+                      }
+                    >
+                      {content}
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+
+          <p className="t-body-3 history__muted history__disclaimer">
+            집사의 분석은 법률 자문이 아니에요.
+            <br />
+            중요한 결정 전에는 전문가와 상의하세요.
+          </p>
         </div>
       </div>
-
-      <div className="history__scroll">
-        {state.kind === 'loading' && (
-          <ul className="history__list" aria-busy="true" aria-label="내역 불러오는 중">
-            {[0, 1, 2].map((i) => (
-              <li key={i} className="history__skeleton" />
-            ))}
-          </ul>
-        )}
-
-        {state.kind === 'error' && (
-          <div className="history__empty" role="alert">
-            <p className="t-title-2">{state.message}</p>
-            <p className="t-body-3 history__muted">잠시 후 다시 시도해 주세요.</p>
-            <Button variant="secondary" size="m" onClick={() => void load()}>
-              다시 시도
-            </Button>
-          </div>
-        )}
-
-        {state.kind === 'ready' && state.contracts.length === 0 && (
-          <div className="history__empty">
-            <span className="history__empty-icon">
-              <Icon name="file" size={28} />
-            </span>
-            <p className="t-title-2">아직 분석한 계약서가 없어요</p>
-            <p className="t-body-3 history__muted">계약서를 찍어 올리면 여기에 모아둘게요.</p>
-            <Button size="m" onClick={onNew}>
-              계약서 분석하기
-            </Button>
-          </div>
-        )}
-
-        {state.kind === 'ready' && state.contracts.length > 0 && (
-          <ul className="history__list" aria-labelledby="history-list-title">
-            {state.contracts.map((c) => {
-              const v = statusView(c.processingStatus)
-              const title = c.title ?? '제목 없는 계약서'
-              const content = (
-                <>
-                  <span className="history__icon">
-                    <Icon name="file" size={22} />
-                  </span>
-                  <span className="history__text">
-                    <span className="t-title-2">{title}</span>
-                    <span className="t-body-3 history__muted tabular">
-                      {formatDate(c.createdAt)} · {v.sub}
-                    </span>
-                  </span>
-                  <StatusBadge status={c.processingStatus} />
-                </>
-              )
-              return (
-                <li key={c.id}>
-                  <button
-                    type="button"
-                    className="history__row"
-                    onClick={() =>
-                      v.action === 'open' ? onOpen(c) : v.action === 'track' ? onTrack(c) : onNew()
-                    }
-                  >
-                    {content}
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-        )}
-
-        <p className="t-body-3 history__muted history__disclaimer">
-          집사의 분석은 법률 자문이 아니에요.
-          <br />
-          중요한 결정 전에는 전문가와 상의하세요.
-        </p>
-      </div>
-
-      <TabBar active="home" onHome={() => void refresh()} onNew={onNew} onConsult={onConsult} />
-    </div>
+    </TabLayout>
   )
 }
