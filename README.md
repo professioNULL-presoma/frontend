@@ -6,13 +6,14 @@
 
 ## 기술 스택
 
-| 구분           | 사용                                      |
-| -------------- | ----------------------------------------- |
-| UI             | React 19, TypeScript (strict)             |
-| 빌드·개발 서버 | Vite                                      |
-| 테스트         | Vitest, Testing Library                   |
-| 품질           | ESLint (jsx-a11y 포함), Prettier          |
-| 디자인 시스템  | [`docs/toss.md`](docs/toss.md) (TDS 기반) |
+| 구분           | 사용                                                                |
+| -------------- | ------------------------------------------------------------------- |
+| UI             | React 19, TypeScript (strict)                                       |
+| 빌드·개발 서버 | Vite                                                                |
+| 테스트         | Vitest, Testing Library                                             |
+| 품질           | ESLint (jsx-a11y 포함), Prettier                                    |
+| 디자인 시스템  | [`docs/toss.md`](docs/toss.md) (TDS 기반)                           |
+| 디자인 하네스  | [`docs/design-harness.md`](docs/design-harness.md) (집사 화면 규칙) |
 
 ## 시작하기
 
@@ -44,8 +45,10 @@ npm run dev                    # http://localhost:5173
 ```
 docs/
   toss.md              디자인 시스템 문서 (색·간격·라운드 토큰의 원본)
+  design-harness.md    집사 화면 규칙 (화면 틀·탭바·상태 화면·배지·문구)
 scripts/               토큰 생성, 디자인 규칙 검사, git 훅 설정
 src/
+  assets/brand/        로고 (logo-symbol.svg 등)
   api/                 백엔드 API 호출 (client.ts, health.ts)
   components/          공통 컴포넌트 — Name.tsx / Name.css / Name.test.tsx
   data/                화면 데이터 타입과 목데이터
@@ -53,7 +56,7 @@ src/
   styles/              tokens.css(자동 생성) · typography.css · global.css
   App.tsx              화면 전환 (임시 해시 라우팅)
 .githooks/  .github/   커밋·push 훅, CI
-.kiro/steering/        코딩 에이전트용 작업 규칙
+AGENTS.md              코딩 에이전트용 작업 규칙 (CLAUDE.md 는 이 파일을 불러옴)
 ```
 
 ## 백엔드 연결
@@ -76,6 +79,7 @@ src/
 - `src/styles/tokens.css` 는 직접 고치지 않습니다. `docs/toss.md` 의 frontmatter를 고치고 `npm run tokens` 를 실행합니다.
 - 글자 크기는 `typography.css` 의 `.t-h3`, `.t-body-2` 같은 클래스를 씁니다. 금액에는 `.tabular` 를 붙입니다.
 - 문구는 해요체, 금액은 `1,000만원` 형식으로 씁니다.
+- 화면 구성·탭바·상태 화면·배지 규칙은 [`docs/design-harness.md`](docs/design-harness.md)를 따릅니다. 화면 작업 전에 먼저 읽습니다.
 - 디자인 시안: 피그마 `집사 - 와이어프레임` 파일의 `화면 · toss.md` 섹션
 
 ## 브랜치·PR·커밋 규칙
