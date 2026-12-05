@@ -1,13 +1,13 @@
 import { Icon, type IconName } from './Icon'
 import './TabBar.css'
 
-export type Tab = 'home' | 'consult' | 'rent' | 'my'
+export type Tab = 'home' | 'consult' | 'benefits' | 'my'
 
 /** 탭 화면 주소. App 의 해시 라우팅과 같게 둔다 */
 export const TAB_HASH: Record<Tab, string> = {
   home: '#/',
   consult: '#/consult',
-  rent: '#/rent',
+  benefits: '#/benefits',
   my: '#/my',
 }
 
@@ -19,11 +19,11 @@ type Props = {
 
 const item = (tab: Tab, label: string, icon: IconName) => ({ tab, label, icon })
 const LEFT = [item('home', '홈', 'home'), item('consult', '상담', 'chat')]
-const RIGHT = [item('rent', '월세', 'wallet'), item('my', '마이페이지', 'user')]
+const RIGHT = [item('benefits', '혜택', 'gift'), item('my', '마이페이지', 'user')]
 
 /**
  * toss.md tab-bar(floating) · docs/design-harness.md 5절.
- * 홈 · 상담 · 새 분석(가운데) · 월세 · 마이페이지. 가운데 새 분석은 화면이 아니라 등록 화면으로 가는 동작이라 파랗게 강조한다.
+ * 홈 · 상담 · 새 분석(가운데) · 혜택 · 마이페이지. 가운데 새 분석은 화면이 아니라 등록 화면으로 가는 동작이라 파랗게 강조한다.
  */
 export function TabBar({ active, onSelect, onNew }: Props) {
   const tabButton = ({ tab, label, icon }: ReturnType<typeof item>) => {

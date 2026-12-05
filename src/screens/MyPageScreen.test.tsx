@@ -20,17 +20,19 @@ it('shows a coming-soon tab and goes back home', async () => {
   const onSelect = vi.fn()
   render(
     <ComingSoonScreen
-      active="rent"
-      icon="wallet"
-      heading="월세 정보는 준비 중이에요"
-      description="부산 청년 월세 지원 정보를 모아 보여 드릴게요."
+      active="benefits"
+      icon="gift"
+      heading="청년 주거 혜택은 준비 중이에요"
+      description="부산 청년 주거 혜택을 모아 보여 드릴게요."
       onSelect={onSelect}
       onNew={vi.fn()}
     />,
   )
-  expect(screen.getByRole('heading', { name: '월세 정보는 준비 중이에요' })).toBeInTheDocument()
+  expect(
+    screen.getByRole('heading', { name: '청년 주거 혜택은 준비 중이에요' }),
+  ).toBeInTheDocument()
   const nav = screen.getByRole('navigation', { name: '주요 메뉴' })
-  expect(within(nav).getByRole('button', { name: '월세' })).toHaveAttribute('aria-current', 'page')
+  expect(within(nav).getByRole('button', { name: '혜택' })).toHaveAttribute('aria-current', 'page')
   await userEvent.click(within(nav).getByRole('button', { name: '홈' }))
   expect(onSelect).toHaveBeenCalledWith('home')
 })

@@ -79,15 +79,15 @@ describe('HistoryScreen', () => {
       within(nav)
         .getAllByRole('button')
         .map((b) => b.textContent),
-    ).toEqual(['홈', '상담', '새 분석', '월세', '마이페이지'])
+    ).toEqual(['홈', '상담', '새 분석', '혜택', '마이페이지'])
     expect(within(nav).getByRole('button', { name: '홈' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('heading', { name: '내 계약서' })).toBeInTheDocument()
     expect(await screen.findByText('1건')).toBeInTheDocument()
 
     await userEvent.click(within(nav).getByRole('button', { name: '마이페이지' }))
     expect(props.onSelectTab).toHaveBeenCalledWith('my')
-    await userEvent.click(within(nav).getByRole('button', { name: '월세' }))
-    expect(props.onSelectTab).toHaveBeenCalledWith('rent')
+    await userEvent.click(within(nav).getByRole('button', { name: '혜택' }))
+    expect(props.onSelectTab).toHaveBeenCalledWith('benefits')
     await userEvent.click(within(nav).getByRole('button', { name: '새 계약서 분석하기' }))
     expect(props.onNew).toHaveBeenCalledOnce()
   })

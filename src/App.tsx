@@ -21,7 +21,7 @@ import { ResultScreen } from './screens/ResultScreen'
 import { UploadScreen } from './screens/UploadScreen'
 
 type Route =
-  'login' | 'signup' | 'history' | 'upload' | 'result' | 'analysis' | 'consult' | 'rent' | 'my'
+  'login' | 'signup' | 'history' | 'upload' | 'result' | 'analysis' | 'consult' | 'benefits' | 'my'
 
 const routes: Record<string, Route> = {
   '#/login': 'login',
@@ -29,7 +29,7 @@ const routes: Record<string, Route> = {
   '#/upload': 'upload',
   '#/result': 'result',
   '#/consult': 'consult',
-  '#/rent': 'rent',
+  '#/benefits': 'benefits',
   '#/my': 'my',
 }
 const ANALYSIS_PREFIX = '#/analysis/'
@@ -48,7 +48,7 @@ type PendingUpload = { selectedFiles: readonly File[]; upload: ContractUpload }
 type Props = { maskContractFiles?: MaskContractFiles }
 
 // 라우터 도입 전 임시 해시 라우팅: #/login 로그인, #/signup 회원가입, #/ 내역(홈), #/upload 계약서 등록,
-// 하단 탭: #/consult 상담(준비 중), #/rent 월세 정보(준비 중), #/my 마이페이지,
+// 하단 탭: #/consult 상담(준비 중), #/benefits 청년 주거 혜택(준비 중), #/my 마이페이지,
 // #/analysis/{id} 분석 진행·다시 찍기(05·05-1), #/result 결과
 // 로그인하지 않았으면 어느 주소로 들어와도 로그인 화면을 보여준다.
 export function App({ maskContractFiles }: Props = {}) {
@@ -170,12 +170,12 @@ export function App({ maskContractFiles }: Props = {}) {
         onSelect={selectTab}
         onNew={startNew}
       />
-    ) : route === 'rent' ? (
+    ) : route === 'benefits' ? (
       <ComingSoonScreen
-        active="rent"
-        icon="wallet"
-        heading="월세 정보는 준비 중이에요"
-        description={'부산 청년 월세 지원 정보를\n한곳에 모아 보여 드릴게요.'}
+        active="benefits"
+        icon="gift"
+        heading="청년 주거 혜택은 준비 중이에요"
+        description={'부산 청년 월세 지원 같은 주거 혜택을\n한곳에 모아 보여 드릴게요.'}
         onSelect={selectTab}
         onNew={startNew}
       />
