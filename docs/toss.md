@@ -408,22 +408,7 @@ pressed state는 `{colors.press-overlay}` (검정 26%)를 fill 위에 얹는 방
 
 #### badge · 분석 상태 (집사 서비스 확장)
 
-토스 원본에는 없는 집사 전용 규칙이다. 계약서 분석 상태(`contracts.processing_status`, backend V1·V2 마이그레이션) 7종을 badge 하나로 보여준다. 색만으로 구분하지 않도록 상태마다 아이콘을 함께 쓴다. 텍스트 색은 모두 배경 위 4.5:1 이상이다.
-
-| 상태 | 문구 | 톤 | 배경 / 텍스트 | 아이콘 | 목록 보조 문구 | 누르면 |
-|---|---|---|---|---|---|---|
-| `UPLOADED` | 대기 중 | neutral | `{colors.grey-100}` / `{colors.grey-700}` (6.5:1) | clock | 곧 분석을 시작해요 | — |
-| `OCR_PROCESSING` | 글자 읽는 중 | progress | `{colors.blue-50}` / `{colors.blue-600}` (5.0:1) | loader | 분석 1/3 단계예요 | — |
-| `EXTRACTING` | 항목 정리 중 | progress | 〃 | loader | 분석 2/3 단계예요 | — |
-| `REVIEWING` | 조건 검토 중 | progress | 〃 | loader | 분석 3/3 단계예요 | — |
-| `RETAKE_REQUIRED` | 다시 찍기 | caution | `{colors.orange-50}` / `{colors.orange-text}` (5.0:1) | camera | 글자가 잘 안 보여요 | 다시 올리기 |
-| `COMPLETED` | 분석 완료 | safe | `{colors.green-50}` / `{colors.green-500}` (5.0:1) | check | 결과 보기 | 결과 화면 |
-| `FAILED` | 분석 실패 | warning | `{colors.red-50}` / `{colors.red-text}` (5.0:1) | warn | 다시 올려주세요 | 다시 올리기 |
-
-- 톤 의미: neutral = 아직 시작 전, progress = 시스템이 처리 중(사용자가 할 일 없음), caution = 사용자가 해야 할 일 있음, safe = 끝남, warning = 실패.
-- 진행 중 3단계는 같은 톤으로 묶고 문구와 단계 번호로만 구분한다. 색이 자주 바뀌면 문제가 생긴 것처럼 보여서다.
-- 결과 화면의 위험도 badge(warning·caution·safe)와 색 체계를 공유한다. 빨강 = 문제, 주황 = 확인 필요, 초록 = 괜찮음으로 뜻이 같다.
-- 구현: `src/components/StatusBadge.tsx` (`statusView`가 문구·톤·아이콘·동작의 단일 원천).
+집사 전용 규칙은 [`design-harness.md` 7. 배지](design-harness.md#7-배지)로 옮겼다.
 
 ### list-row
 
