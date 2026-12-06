@@ -6,7 +6,7 @@ import {
   type ContractSummary,
   type ProcessingStatus,
 } from '../api/contracts'
-import { AnalysisScreen, POLL_MS } from './AnalysisScreen'
+import { AnalysisScreen, POLL_MS, PUBLISH_WAIT_TRIES } from './AnalysisScreen'
 
 // 상태 조회만 가짜로 바꾼다
 vi.mock('../api/contracts', async (importOriginal) => ({
@@ -65,6 +65,33 @@ describe('AnalysisScreen', () => {
     expect(lookup).toHaveBeenCalledTimes(3)
   })
 
+  it('waits instead of bouncing to the result while the result is not published', async () => {
+    vi.useFakeTimers()
+    const done = (hasResult: boolean) => ({ ...summary('COMPLETED'), hasResult })
+    lookup.mockResolvedValueOnce(done(false)).mockResolvedValue(done(true))
+    const props = setup()
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(props.onCompleted).not.toHaveBeenCalled()
+    expect(screen.getByText('분석을 마치고 결과를 정리하고 있어요')).toBeInTheDocument()
+    expect(within(screen.getByRole('list')).getAllByText('완료')).toHaveLength(3)
+    await act(() => vi.advanceTimersByTimeAsync(POLL_MS))
+    expect(props.onCompleted).toHaveBeenCalledWith('c-1')
+  })
+
+  it('stops waiting for an unpublished result and offers a retry', async () => {
+    vi.useFakeTimers()
+    lookup.mockResolvedValue({ ...summary('COMPLETED'), hasResult: false })
+    const props = setup()
+    await act(() => vi.advanceTimersByTimeAsync(POLL_MS * (PUBLISH_WAIT_TRIES + 1)))
+    expect(lookup).toHaveBeenCalledTimes(PUBLISH_WAIT_TRIES + 1)
+    expect(screen.getByRole('alert')).toHaveTextContent('결과를 아직 불러올 수 없어요')
+    expect(props.onCompleted).not.toHaveBeenCalled()
+    vi.useRealTimers()
+    lookup.mockResolvedValue({ ...summary('COMPLETED'), hasResult: true })
+    await userEvent.click(screen.getByRole('button', { name: '다시 시도' }))
+    await vi.waitFor(() => expect(props.onCompleted).toHaveBeenCalledWith('c-1'))
+  })
+
   it('stops asking when the screen closes', async () => {
     vi.useFakeTimers()
     lookup.mockResolvedValue(summary('OCR_PROCESSING'))
@@ -93,6 +120,21 @@ describe('AnalysisScreen', () => {
     ).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '다시 찍어서 올리기' }))
     expect(props.onRetake).toHaveBeenCalledOnce()
+  })
+
+  it('names the pages to retake when the server knows them', async () => {
+    lookup.mockResolvedValue({ ...summary('RETAKE_REQUIRED'), retakePages: [3, 1] })
+    setup()
+    expect(await screen.findByText(/1쪽, 3쪽의 글자를 읽기 어려워요/)).toBeInTheDocument()
+  })
+
+  it('shows the failure reason from the server', async () => {
+    lookup.mockResolvedValue({
+      ...summary('FAILED'),
+      failure: { code: 'OCR_FAILED', message: '사진에서 글자를 읽지 못했어요.' },
+    })
+    setup()
+    expect(await screen.findByRole('alert')).toHaveTextContent('사진에서 글자를 읽지 못했어요.')
   })
 
   it('tells the user when the analysis failed', async () => {
