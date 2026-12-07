@@ -150,9 +150,14 @@ describe('retakeContract (server)', () => {
     fetchMock
       .mockResolvedValueOnce(statusBody('attempt-1'))
       .mockResolvedValueOnce(
-        json(200, { uploadId: 'u-1', uploadUrl: 'https://s3/put', objectUrl: 'o-1', headers: {} }),
+        json(200, {
+          uploadId: 'u-1',
+          uploadUrl: 'https://s3/post',
+          objectUrl: 'o-1',
+          fields: { key: 'k' },
+        }),
       )
-      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, { status: 201 }))
       .mockResolvedValueOnce(
         json(202, {
           contractId: 'c-1',
@@ -179,9 +184,14 @@ describe('retakeContract (server)', () => {
     fetchMock
       .mockResolvedValueOnce(statusBody('attempt-1'))
       .mockResolvedValueOnce(
-        json(200, { uploadId: 'u-1', uploadUrl: 'https://s3/put', objectUrl: 'o-1', headers: {} }),
+        json(200, {
+          uploadId: 'u-1',
+          uploadUrl: 'https://s3/post',
+          objectUrl: 'o-1',
+          fields: { key: 'k' },
+        }),
       )
-      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, { status: 201 }))
       // 서버는 접수했지만 202 응답이 사라짐
       .mockRejectedValueOnce(new TypeError('Failed to fetch'))
       .mockResolvedValueOnce(json(202, { contractId: 'c-1' }))
@@ -227,9 +237,14 @@ describe('retakeContract (server)', () => {
     noSingleApi()
     fetchMock
       .mockResolvedValueOnce(
-        json(200, { uploadId: 'u-1', uploadUrl: 'https://s3/put', objectUrl: 'o-1', headers: {} }),
+        json(200, {
+          uploadId: 'u-1',
+          uploadUrl: 'https://s3/post',
+          objectUrl: 'o-1',
+          fields: { key: 'k' },
+        }),
       )
-      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, { status: 201 }))
       .mockResolvedValueOnce(json(201, { contractId: 'c-new' }))
     await expect(mod.retakeContract('c-1', upload, 't', { allowNew: true })).resolves.toEqual({
       contractId: 'c-new',
@@ -249,9 +264,14 @@ describe('retakeContract (server)', () => {
     fetchMock
       .mockResolvedValueOnce(statusBody('attempt-1'))
       .mockResolvedValueOnce(
-        json(200, { uploadId: 'u-1', uploadUrl: 'https://s3/put', objectUrl: 'o-1', headers: {} }),
+        json(200, {
+          uploadId: 'u-1',
+          uploadUrl: 'https://s3/post',
+          objectUrl: 'o-1',
+          fields: { key: 'k' },
+        }),
       )
-      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, { status: 201 }))
       .mockResolvedValueOnce(
         json(409, {
           success: false,
