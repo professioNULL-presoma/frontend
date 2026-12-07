@@ -90,16 +90,32 @@ describe('getContractStatus (mock)', () => {
 })
 
 describe('uploadContract (API)', () => {
+  const signedFields = (id: string) => ({ key: id, policy: 'signed-policy' })
+
   const grant = (id: string) =>
     Response.json(
       {
         uploadId: id,
         uploadUrl: `https://s3.example/${id}?signature=test`,
         objectUrl: `https://s3.example/${id}`,
-        headers: { 'If-None-Match': '*' },
+        fields: signedFields(id),
       },
       { status: 201 },
     )
+
+  const expectS3Post = (call: Parameters<typeof fetch> | undefined, id: string, file: File) => {
+    const [url, options] = call ?? []
+    expect(url).toBe(`https://s3.example/${id}?signature=test`)
+    expect(options).toEqual({
+      method: 'POST',
+      body: expect.any(FormData),
+      credentials: 'omit',
+    })
+    expect(Array.from((options?.body as FormData).entries())).toEqual([
+      ...Object.entries(signedFields(id)),
+      ['file', file],
+    ])
+  }
 
   const loadApi = async (mode = 'production') => {
     vi.resetModules()
@@ -141,7 +157,7 @@ describe('uploadContract (API)', () => {
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(grant('demo'))
-      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, { status: 201 }))
       .mockResolvedValueOnce(Response.json({ contractId: 'demo-contract' }, { status: 201 }))
     vi.stubGlobal('fetch', fetchMock)
     const api = await loadApi('upload-demo')
@@ -158,17 +174,11 @@ describe('uploadContract (API)', () => {
           fileSizeBytes: selected.size,
           consentDocumentId,
           agreed: true,
+          checksumSha256: 'ATwP0FUSS/O6zVV83ihaIa3kKK9e8QalvO443PDu6rg=',
         }),
       }),
     )
-    expect(fetchMock).toHaveBeenNthCalledWith(
-      2,
-      'https://s3.example/demo?signature=test',
-      expect.objectContaining({
-        method: 'PUT',
-        body: selected,
-      }),
-    )
+    expectS3Post(fetchMock.mock.calls[1], 'demo', selected)
     expect(fetchMock).toHaveBeenNthCalledWith(
       3,
       '/api/v1/contracts',
@@ -183,11 +193,11 @@ describe('uploadContract (API)', () => {
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(grant('one'))
-      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, { status: 201 }))
       .mockResolvedValueOnce(grant('failed'))
       .mockResolvedValueOnce(new Response(null, { status: 403 }))
       .mockResolvedValueOnce(grant('two'))
-      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, { status: 201 }))
       .mockResolvedValueOnce(Response.json({ contractId: 'contract' }, { status: 201 }))
     vi.stubGlobal('fetch', fetchMock)
     const api = await loadApi()
@@ -211,21 +221,12 @@ describe('uploadContract (API)', () => {
           fileSizeBytes: first.size,
           consentDocumentId,
           agreed: true,
+          checksumSha256: 'xZ5uyXdCBdbggiuTxlgqLTiV0TkdEOY/ufYPcewMNdk=',
         }),
       }),
     )
-    expect(fetchMock).toHaveBeenNthCalledWith(2, 'https://s3.example/one?signature=test', {
-      method: 'PUT',
-      headers: { 'If-None-Match': '*' },
-      body: first,
-      credentials: 'omit',
-    })
-    expect(fetchMock).toHaveBeenNthCalledWith(6, 'https://s3.example/two?signature=test', {
-      method: 'PUT',
-      headers: { 'If-None-Match': '*' },
-      body: second,
-      credentials: 'omit',
-    })
+    expectS3Post(fetchMock.mock.calls[1], 'one', first)
+    expectS3Post(fetchMock.mock.calls[5], 'two', second)
     expect(fetchMock).toHaveBeenNthCalledWith(
       7,
       '/api/v1/contracts',
@@ -247,7 +248,7 @@ describe('uploadContract (API)', () => {
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(grant('one'))
-      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, { status: 201 }))
       .mockRejectedValueOnce(new TypeError('connection lost'))
       .mockResolvedValueOnce(
         Response.json({ code: 'UPLOAD_EXPIRED', message: '만료', details: [] }, { status: 409 }),

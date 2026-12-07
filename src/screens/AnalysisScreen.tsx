@@ -25,12 +25,17 @@ type Props = {
 
 /** 상태를 다시 물어보는 간격 */
 export const POLL_MS = 3000
+/** 분석은 끝났는데 결과가 아직 공개되지 않았을 때 기다리는 횟수 (3초 × 10 = 30초) */
+export const PUBLISH_WAIT_TRIES = 10
 
 type State =
   | { kind: 'loading' }
   | { kind: 'progress'; status: ProcessingStatus }
-  | { kind: 'retake' }
-  | { kind: 'failed' }
+  /** 분석은 끝났지만 결과가 아직 공개되지 않음 (COMPLETED + hasResult false) */
+  | { kind: 'publishing' }
+  | { kind: 'unpublished' }
+  | { kind: 'retake'; pages: number[] }
+  | { kind: 'failed'; reason: string | null }
   | { kind: 'error'; message: string }
 
 /** 05 진행 단계. 서버 상태(processing_status)와 1:1로 맞춘다. */
@@ -48,6 +53,13 @@ const stepIndex = (s: ProcessingStatus) =>
         0,
         STEPS.findIndex((x) => x.status === s),
       )
+
+/** [2] → "2쪽", [1, 3] → "1쪽, 3쪽" */
+export const formatPages = (pages: number[]) =>
+  [...new Set(pages)]
+    .sort((a, b) => a - b)
+    .map((n) => `${n}쪽`)
+    .join(', ')
 
 const RETAKE_TIPS = [
   '밝은 곳에서 그림자 없이 찍어요',
@@ -76,14 +88,28 @@ export function AnalysisScreen({
   useEffect(() => {
     let cancelled = false
     let timer: ReturnType<typeof setTimeout> | undefined
+    let publishTries = 0
 
     const poll = async () => {
       try {
-        const { processingStatus: status } = await getContractStatus(contractId, accessToken)
+        const contract = await getContractStatus(contractId, accessToken)
+        const status = contract.processingStatus
         if (cancelled) return
-        if (status === 'COMPLETED') return handlers.current.onCompleted(contractId)
-        if (status === 'RETAKE_REQUIRED') return setState({ kind: 'retake' })
-        if (status === 'FAILED') return setState({ kind: 'failed' })
+        // 목록에서 찾은 경우(hasResult 없음)는 결과가 있다고 본다
+        if (status === 'COMPLETED' && contract.hasResult !== false)
+          return handlers.current.onCompleted(contractId)
+        if (status === 'COMPLETED') {
+          // 결과 화면으로 보내면 409로 다시 여기로 와서 화면이 반복된다 → 여기서 기다린다
+          publishTries += 1
+          if (publishTries > PUBLISH_WAIT_TRIES) return setState({ kind: 'unpublished' })
+          setState({ kind: 'publishing' })
+          timer = setTimeout(() => void poll(), POLL_MS)
+          return
+        }
+        if (status === 'RETAKE_REQUIRED')
+          return setState({ kind: 'retake', pages: contract.retakePages ?? [] })
+        if (status === 'FAILED')
+          return setState({ kind: 'failed', reason: contract.failure?.message ?? null })
         setState({ kind: 'progress', status })
         if (!isSettled(status)) timer = setTimeout(() => void poll(), POLL_MS)
       } catch (e) {
@@ -127,7 +153,9 @@ export function AnalysisScreen({
               다시 찍어 주세요
             </h2>
             <p className="t-body-2 analysis__secondary">
-              흐리거나 가려진 부분이 있으면 조건을 정확히 읽을 수 없어요.
+              {state.pages.length > 0
+                ? `${formatPages(state.pages)}의 글자를 읽기 어려워요. 모든 페이지를 순서대로 다시 올려 주세요.`
+                : '흐리거나 가려진 부분이 있으면 조건을 정확히 읽을 수 없어요.'}
             </p>
           </div>
           <section className="analysis__tips" aria-labelledby="retake-tips-title">
@@ -159,6 +187,7 @@ export function AnalysisScreen({
           </span>
           <div className="analysis__headline">
             <h2 className="t-h3">분석하지 못했어요</h2>
+            {state.reason && <p className="t-title-2">{state.reason}</p>}
             <p className="t-body-2 analysis__secondary">
               잠시 후 계약서를 다시 올려 주세요.
               <br />
@@ -171,8 +200,16 @@ export function AnalysisScreen({
     )
   }
 
-  const current = state.kind === 'progress' ? stepIndex(state.status) : -1
-  const doing = STEPS[current]?.doing ?? '곧 분석을 시작해요'
+  const current =
+    state.kind === 'progress'
+      ? stepIndex(state.status)
+      : state.kind === 'publishing' || state.kind === 'unpublished'
+        ? STEPS.length
+        : -1
+  const doing =
+    state.kind === 'publishing'
+      ? '분석을 마치고 결과를 정리하고 있어요'
+      : (STEPS[current]?.doing ?? '곧 분석을 시작해요')
 
   return (
     <div className="analysis">
@@ -189,9 +226,13 @@ export function AnalysisScreen({
           </p>
         </div>
 
-        {state.kind === 'error' ? (
+        {state.kind === 'error' || state.kind === 'unpublished' ? (
           <div className="analysis__error" role="alert">
-            <p className="t-title-2">{state.message}</p>
+            <p className="t-title-2">
+              {state.kind === 'error'
+                ? state.message
+                : '분석은 끝났는데 결과를 아직 불러올 수 없어요.'}
+            </p>
             <Button variant="secondary" size="m" onClick={retry}>
               다시 시도
             </Button>
@@ -225,7 +266,7 @@ export function AnalysisScreen({
           </ol>
         )}
 
-        {state.kind !== 'error' && (
+        {state.kind !== 'error' && state.kind !== 'unpublished' && (
           <p className="t-body-3 analysis__muted" aria-live="polite">
             {doing}
           </p>
