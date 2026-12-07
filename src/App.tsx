@@ -20,7 +20,8 @@ import { QuestionsScreen } from './screens/QuestionsScreen'
 import { ResultScreen } from './screens/ResultScreen'
 import { UploadScreen } from './screens/UploadScreen'
 
-type Route = 'login' | 'signup' | 'history' | 'upload' | 'result' | 'analysis' | 'questions'
+type Route =
+  'login' | 'signup' | 'history' | 'upload' | 'result' | 'findings' | 'analysis' | 'questions'
 
 const routes: Record<string, Route> = {
   '#/login': 'login',
@@ -32,26 +33,31 @@ const ANALYSIS_PREFIX = '#/analysis/'
 const RETAKE_PREFIX = '#/retake/'
 const RESULT_PREFIX = '#/result/'
 const QUESTIONS_PREFIX = '#/questions/'
+const FINDINGS_PREFIX = '#/findings/'
+/** 계약서 id가 붙는 화면: #/{prefix}{contractId} */
+const ID_ROUTES: [prefix: string, route: Route][] = [
+  [ANALYSIS_PREFIX, 'analysis'],
+  // 다시 올리기는 업로드 화면을 같이 쓴다
+  [RETAKE_PREFIX, 'upload'],
+  [RESULT_PREFIX, 'result'],
+  [FINDINGS_PREFIX, 'findings'],
+  [QUESTIONS_PREFIX, 'questions'],
+]
 const readRoute = (hash: string): Route =>
-  hash.startsWith(ANALYSIS_PREFIX)
-    ? 'analysis'
-    : hash.startsWith(RETAKE_PREFIX)
-      ? 'upload'
-      : hash.startsWith(RESULT_PREFIX) && hash.length > RESULT_PREFIX.length
-        ? 'result'
-        : hash.startsWith(QUESTIONS_PREFIX) && hash.length > QUESTIONS_PREFIX.length
-          ? 'questions'
-          : (routes[hash] ?? 'history')
+  ID_ROUTES.find(([prefix]) => hash.startsWith(prefix) && hash.length > prefix.length)?.[1] ??
+  routes[hash] ??
+  'history'
 const readRetakeId = (hash: string) =>
   hash.startsWith(RETAKE_PREFIX) ? decodeURIComponent(hash.slice(RETAKE_PREFIX.length)) : null
 const toRetake = (contractId: string) => `${RETAKE_PREFIX}${encodeURIComponent(contractId)}`
 /** 다시 올리기가 막히면(이미 분석 중, 다른 곳에서 먼저 올림, 올릴 수 없는 상태) 진행 화면에서 지금 상태를 본다 */
 const retakeConflicts = ['ANALYSIS_IN_PROGRESS', 'ANALYSIS_ATTEMPT_CHANGED', 'RETAKE_NOT_ALLOWED']
-/** #/analysis/{contractId}, #/result/{contractId}, #/questions/{contractId} 의 id */
+/** #/analysis/{id}, #/result/{id}, #/findings/{id}, #/questions/{id} 의 id */
 const readContractId = (hash: string) => decodeURIComponent(hash.replace(/^#\/\w+\//, ''))
 const toAnalysis = (contractId: string) => `${ANALYSIS_PREFIX}${encodeURIComponent(contractId)}`
 const toResult = (contractId: string) => `${RESULT_PREFIX}${encodeURIComponent(contractId)}`
 const toQuestions = (contractId: string) => `${QUESTIONS_PREFIX}${encodeURIComponent(contractId)}`
+const toFindings = (contractId: string) => `${FINDINGS_PREFIX}${encodeURIComponent(contractId)}`
 
 const go = (hash: string) => {
   location.hash = hash
@@ -63,7 +69,7 @@ type Props = { maskContractFiles?: MaskContractFiles }
 
 // 라우터 도입 전 임시 해시 라우팅: #/login 로그인, #/signup 회원가입, #/ 내역(홈), #/upload 계약서 등록,
 // #/retake/{id} 같은 계약서 다시 올리기,
-// #/analysis/{id} 분석 진행·다시 찍기(05·05-1), #/result/{id} 결과(06), #/questions/{id} 질문(07)
+// #/analysis/{id} 분석 진행·다시 찍기(05·05-1), #/result/{id} 결과(06), #/findings/{id} 전체 항목(06-1), #/questions/{id} 질문(07)
 // 로그인하지 않았으면 어느 주소로 들어와도 로그인 화면을 보여준다.
 export function App({ maskContractFiles }: Props = {}) {
   // 주소 전체를 상태로 둬서 #/analysis/a → #/analysis/b 처럼 같은 화면 안에서 바뀌어도 다시 그린다
@@ -233,10 +239,13 @@ export function App({ maskContractFiles }: Props = {}) {
         key={readContractId(hash)}
         contractId={readContractId(hash)}
         accessToken={session.accessToken}
-        onBack={() => go('#/')}
+        // 06-1은 결과로, 06은 홈으로 돌아간다
+        onBack={() => go(route === 'findings' ? toResult(readContractId(hash)) : '#/')}
         picked={picks[readContractId(hash)] ?? []}
         onPicksChange={setPicksFor(readContractId(hash))}
         onShowQuestions={() => go(toQuestions(readContractId(hash)))}
+        view={route === 'findings' ? 'all' : 'summary'}
+        onShowAll={() => go(toFindings(readContractId(hash)))}
         // 아직 결과가 없으면 진행 화면에서 기다린다 (뒤로 가기로 이 주소에 다시 오지 않게 바꿔 끼운다)
         onNotReady={(id) => location.replace(toAnalysis(id))}
         onUnauthorized={logout}
