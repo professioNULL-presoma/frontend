@@ -16,10 +16,11 @@ import { AnalysisScreen } from './screens/AnalysisScreen'
 import { HistoryScreen } from './screens/HistoryScreen'
 import { LoginScreen } from './screens/LoginScreen'
 import { SignupScreen } from './screens/SignupScreen'
+import { QuestionsScreen } from './screens/QuestionsScreen'
 import { ResultScreen } from './screens/ResultScreen'
 import { UploadScreen } from './screens/UploadScreen'
 
-type Route = 'login' | 'signup' | 'history' | 'upload' | 'result' | 'analysis'
+type Route = 'login' | 'signup' | 'history' | 'upload' | 'result' | 'analysis' | 'questions'
 
 const routes: Record<string, Route> = {
   '#/login': 'login',
@@ -30,6 +31,7 @@ const ANALYSIS_PREFIX = '#/analysis/'
 /** #/retake/{contractId}: 같은 계약서에 다시 찍어 올리기 (업로드 화면을 같이 쓴다) */
 const RETAKE_PREFIX = '#/retake/'
 const RESULT_PREFIX = '#/result/'
+const QUESTIONS_PREFIX = '#/questions/'
 const readRoute = (hash: string): Route =>
   hash.startsWith(ANALYSIS_PREFIX)
     ? 'analysis'
@@ -37,16 +39,19 @@ const readRoute = (hash: string): Route =>
       ? 'upload'
       : hash.startsWith(RESULT_PREFIX) && hash.length > RESULT_PREFIX.length
         ? 'result'
-        : (routes[hash] ?? 'history')
+        : hash.startsWith(QUESTIONS_PREFIX) && hash.length > QUESTIONS_PREFIX.length
+          ? 'questions'
+          : (routes[hash] ?? 'history')
 const readRetakeId = (hash: string) =>
   hash.startsWith(RETAKE_PREFIX) ? decodeURIComponent(hash.slice(RETAKE_PREFIX.length)) : null
 const toRetake = (contractId: string) => `${RETAKE_PREFIX}${encodeURIComponent(contractId)}`
 /** 다시 올리기가 막히면(이미 분석 중, 다른 곳에서 먼저 올림, 올릴 수 없는 상태) 진행 화면에서 지금 상태를 본다 */
 const retakeConflicts = ['ANALYSIS_IN_PROGRESS', 'ANALYSIS_ATTEMPT_CHANGED', 'RETAKE_NOT_ALLOWED']
-/** #/analysis/{contractId}, #/result/{contractId} 의 id */
+/** #/analysis/{contractId}, #/result/{contractId}, #/questions/{contractId} 의 id */
 const readContractId = (hash: string) => decodeURIComponent(hash.replace(/^#\/\w+\//, ''))
 const toAnalysis = (contractId: string) => `${ANALYSIS_PREFIX}${encodeURIComponent(contractId)}`
 const toResult = (contractId: string) => `${RESULT_PREFIX}${encodeURIComponent(contractId)}`
+const toQuestions = (contractId: string) => `${QUESTIONS_PREFIX}${encodeURIComponent(contractId)}`
 
 const go = (hash: string) => {
   location.hash = hash
@@ -58,7 +63,7 @@ type Props = { maskContractFiles?: MaskContractFiles }
 
 // 라우터 도입 전 임시 해시 라우팅: #/login 로그인, #/signup 회원가입, #/ 내역(홈), #/upload 계약서 등록,
 // #/retake/{id} 같은 계약서 다시 올리기,
-// #/analysis/{id} 분석 진행·다시 찍기(05·05-1), #/result/{id} 결과(06)
+// #/analysis/{id} 분석 진행·다시 찍기(05·05-1), #/result/{id} 결과(06), #/questions/{id} 질문(07)
 // 로그인하지 않았으면 어느 주소로 들어와도 로그인 화면을 보여준다.
 export function App({ maskContractFiles }: Props = {}) {
   // 주소 전체를 상태로 둬서 #/analysis/a → #/analysis/b 처럼 같은 화면 안에서 바뀌어도 다시 그린다
@@ -69,6 +74,10 @@ export function App({ maskContractFiles }: Props = {}) {
   const [registeredId, setRegisteredId] = useState<string>()
   const pendingUpload = useRef<PendingUpload | null>(null)
   const uploadInProgress = useRef(false)
+  // 결과 화면(06)과 질문 화면(07)이 같이 쓰는 "고른 AI 질문". 계약서별로, 서버에 저장하지 않는다
+  const [picks, setPicks] = useState<Record<string, string[]>>({})
+  const setPicksFor = (contractId: string) => (ids: string[]) =>
+    setPicks((p) => ({ ...p, [contractId]: ids }))
   const retakeModes = useRef<Record<string, RetakeMode>>({})
   // 다시 올리기 화면이 열릴 때 부른다: 같은 계약서로 올라가는지 확인해 두고, 올릴 때 그대로 쓴다
   const checkCurrentRetake = async (): Promise<RetakeMode> => {
@@ -209,12 +218,25 @@ export function App({ maskContractFiles }: Props = {}) {
         onHome={() => go('#/')}
         onUnauthorized={logout}
       />
+    ) : route === 'questions' ? (
+      <QuestionsScreen
+        key={readContractId(hash)}
+        contractId={readContractId(hash)}
+        accessToken={session.accessToken}
+        picked={picks[readContractId(hash)] ?? []}
+        onPicksChange={setPicksFor(readContractId(hash))}
+        onBack={() => go(toResult(readContractId(hash)))}
+        onUnauthorized={logout}
+      />
     ) : (
       <ResultScreen
         key={readContractId(hash)}
         contractId={readContractId(hash)}
         accessToken={session.accessToken}
         onBack={() => go('#/')}
+        picked={picks[readContractId(hash)] ?? []}
+        onPicksChange={setPicksFor(readContractId(hash))}
+        onShowQuestions={() => go(toQuestions(readContractId(hash)))}
         // 아직 결과가 없으면 진행 화면에서 기다린다 (뒤로 가기로 이 주소에 다시 오지 않게 바꿔 끼운다)
         onNotReady={(id) => location.replace(toAnalysis(id))}
         onUnauthorized={logout}
