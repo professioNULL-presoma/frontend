@@ -13,6 +13,9 @@ import {
 import { AppShell } from './components/AppShell'
 import { ServerStatus } from './components/ServerStatus'
 import { AnalysisScreen } from './screens/AnalysisScreen'
+import { TAB_HASH, type Tab } from './components/TabBar'
+import { ComingSoonScreen } from './screens/ComingSoonScreen'
+import { MyPageScreen } from './screens/MyPageScreen'
 import { HistoryScreen } from './screens/HistoryScreen'
 import { LoginScreen } from './screens/LoginScreen'
 import { SignupScreen } from './screens/SignupScreen'
@@ -21,12 +24,25 @@ import { ResultScreen } from './screens/ResultScreen'
 import { UploadScreen } from './screens/UploadScreen'
 
 type Route =
-  'login' | 'signup' | 'history' | 'upload' | 'result' | 'findings' | 'analysis' | 'questions'
+  | 'login'
+  | 'signup'
+  | 'history'
+  | 'upload'
+  | 'result'
+  | 'findings'
+  | 'analysis'
+  | 'questions'
+  | 'consult'
+  | 'benefits'
+  | 'my'
 
 const routes: Record<string, Route> = {
   '#/login': 'login',
   '#/signup': 'signup',
   '#/upload': 'upload',
+  '#/consult': 'consult',
+  '#/benefits': 'benefits',
+  '#/my': 'my',
 }
 const ANALYSIS_PREFIX = '#/analysis/'
 /** #/retake/{contractId}: 같은 계약서에 다시 찍어 올리기 (업로드 화면을 같이 쓴다) */
@@ -68,6 +84,7 @@ type PendingUpload = { target: string; selectedFiles: readonly File[]; upload: C
 type Props = { maskContractFiles?: MaskContractFiles }
 
 // 라우터 도입 전 임시 해시 라우팅: #/login 로그인, #/signup 회원가입, #/ 내역(홈), #/upload 계약서 등록,
+// 하단 탭: #/consult 상담(준비 중), #/benefits 청년 주거 혜택(준비 중), #/my 마이페이지,
 // #/retake/{id} 같은 계약서 다시 올리기,
 // #/analysis/{id} 분석 진행·다시 찍기(05·05-1), #/result/{id} 결과(06), #/findings/{id} 전체 항목(06-1), #/questions/{id} 질문(07)
 // 로그인하지 않았으면 어느 주소로 들어와도 로그인 화면을 보여준다.
@@ -121,6 +138,11 @@ export function App({ maskContractFiles }: Props = {}) {
     clearSession()
     setSession(null)
   }, [])
+  const startNew = () => {
+    setRegisteredId(undefined)
+    go('#/upload')
+  }
+  const selectTab = (tab: Tab) => go(TAB_HASH[tab])
 
   const onAuthed = (data: LoginData) => {
     setLoginNotice(undefined)
@@ -207,12 +229,37 @@ export function App({ maskContractFiles }: Props = {}) {
         onOpen={(c) => go(toResult(c.id))}
         onTrack={(c) => go(toAnalysis(c.id))}
         onRetry={(contract) => go(toRetake(contract.id))}
-        onNew={() => {
-          setRegisteredId(undefined)
-          go('#/upload')
-        }}
-        onLogout={logout}
+        onNew={startNew}
+        onSelectTab={selectTab}
         onUnauthorized={logout}
+      />
+    ) : route === 'consult' ? (
+      <ComingSoonScreen
+        active="consult"
+        icon="chat"
+        heading="전문가 상담은 준비 중이에요"
+        description={'분석 결과를 보고 더 궁금한 점을\n전문가에게 물어볼 수 있게 준비하고 있어요.'}
+        onSelect={selectTab}
+        onNew={startNew}
+      />
+    ) : route === 'benefits' ? (
+      <ComingSoonScreen
+        active="benefits"
+        icon="gift"
+        heading="청년 주거 혜택은 준비 중이에요"
+        description={'부산 청년 월세 지원 같은 주거 혜택을\n한곳에 모아 보여 드릴게요.'}
+        onSelect={selectTab}
+        onNew={startNew}
+      />
+    ) : route === 'my' ? (
+      <MyPageScreen
+        nickname={session.nickname}
+        onLogout={() => {
+          logout()
+          go('#/')
+        }}
+        onSelect={selectTab}
+        onNew={startNew}
       />
     ) : route === 'analysis' ? (
       <AnalysisScreen
