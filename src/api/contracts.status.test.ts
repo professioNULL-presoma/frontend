@@ -207,6 +207,80 @@ describe('retakeContract (server)', () => {
     expect(upload.retakeRequest).toBeNull()
   })
 
+  it('resends the same request after a gateway error (502·504)', async () => {
+    const mod = await loadServerMode()
+    const upload = await prepare(mod)
+    fetchMock
+      .mockResolvedValueOnce(statusBody('attempt-1'))
+      .mockResolvedValueOnce(
+        json(200, {
+          uploadId: 'u-1',
+          uploadUrl: 'https://s3/post',
+          objectUrl: 'o-1',
+          fields: { key: 'k' },
+        }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 201 }))
+      .mockResolvedValueOnce(json(504, {}))
+      .mockResolvedValueOnce(json(202, { contractId: 'c-1' }))
+    await expect(mod.retakeContract('c-1', upload, 't')).rejects.toBeTruthy()
+    expect(upload.retakeRequest).toEqual({ contractId: 'c-1', previousAttemptId: 'attempt-1' })
+    await expect(mod.retakeContract('c-1', upload, 't')).resolves.toMatchObject({
+      contractId: 'c-1',
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(5)
+    const bodies = [3, 4].map((i) => (fetchMock.mock.calls[i] as [string, RequestInit])[1].body)
+    expect(bodies[1]).toBe(bodies[0])
+  })
+
+  it('forgets the request when the server answered with a 4xx', async () => {
+    const mod = await loadServerMode()
+    const upload = await prepare(mod)
+    fetchMock
+      .mockResolvedValueOnce(statusBody('attempt-1'))
+      .mockResolvedValueOnce(
+        json(200, {
+          uploadId: 'u-1',
+          uploadUrl: 'https://s3/post',
+          objectUrl: 'o-1',
+          fields: { key: 'k' },
+        }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 201 }))
+      .mockResolvedValueOnce(
+        json(400, { success: false, data: null, error: { code: 'INVALID_REQUEST', message: 'x' } }),
+      )
+    await expect(mod.retakeContract('c-1', upload, 't')).rejects.toMatchObject({
+      code: 'INVALID_REQUEST',
+    })
+    expect(upload.retakeRequest).toBeNull()
+  })
+
+  it('does not upload files when the contract can no longer be retaken', async () => {
+    const mod = await loadServerMode()
+    const upload = await prepare(mod)
+    fetchMock.mockResolvedValueOnce(
+      json(200, {
+        success: true,
+        data: {
+          contractId: 'c-1',
+          analysisAttemptId: 'attempt-2',
+          analysisStatus: 'OCR_PROCESSING',
+          hasResult: false,
+          createdAt: 'x',
+          failure: null,
+          retakePages: [],
+        },
+        error: null,
+      }),
+    )
+    await expect(mod.retakeContract('c-1', upload, 't')).rejects.toMatchObject({
+      code: 'RETAKE_NOT_ALLOWED',
+    })
+    // 권한 발급·S3 업로드 없이 상태 조회 한 번만
+    expect(fetchMock).toHaveBeenCalledOnce()
+  })
+
   it('does not create a new contract when the attempt id is missing', async () => {
     const mod = await loadServerMode()
     const upload = await prepare(mod)

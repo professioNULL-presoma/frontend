@@ -160,6 +160,28 @@ describe('retake (#/retake/{id})', () => {
     })
   })
 
+  it('does not open another contract while a retake is uploading', async () => {
+    let finish!: (r: { contractId: string }) => void
+    vi.mocked(retakeContract).mockImplementationOnce(
+      () => new Promise((resolve) => (finish = resolve)),
+    )
+    render(<App maskContractFiles={mask} />)
+    Object.defineProperty(screen.getByRole('main'), 'scrollTo', { value: vi.fn() })
+    const user = userEvent.setup()
+    await selectContract(user)
+    await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
+    await waitFor(() => expect(retakeContract).toHaveBeenCalled())
+    await act(async () => {
+      const changed = new Promise((r) => window.addEventListener('hashchange', r, { once: true }))
+      location.hash = '#/retake/contract-other'
+      await changed
+    })
+    await waitFor(() => expect(location.hash).toBe('#/retake/contract-9'))
+    await act(async () => finish({ contractId: 'contract-9' }))
+    await screen.findByRole('heading', { name: '분석 중' })
+    expect(location.hash).toBe('#/analysis/contract-9')
+  })
+
   it('shows the current state when someone already uploaded again (409)', async () => {
     vi.mocked(retakeContract).mockRejectedValueOnce(
       new ContractError('ANALYSIS_IN_PROGRESS', '이미 계약서를 분석하고 있어요.'),

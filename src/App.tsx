@@ -86,7 +86,8 @@ export function App({ maskContractFiles }: Props = {}) {
     const onHash = () => {
       const nextHash = location.hash
       const next = readRoute(nextHash)
-      if (uploadInProgress.current && next !== 'upload') {
+      // 올리는 중에는 다른 화면도, 다른 계약서의 다시 올리기 화면도 열지 않는다
+      if (uploadInProgress.current && nextHash !== uploadHash.current) {
         go(uploadHash.current)
         return
       }

@@ -300,6 +300,9 @@ export async function checkRetake(contractId: string, accessToken: string): Prom
   return retakeModeOf(await getContractStatus(contractId, accessToken))
 }
 
+/** 서버가 요청을 접수했는지 알 수 없는 응답 (게이트웨이 오류 등) */
+const outcomeUnknown = (e: ApiError) => e.status >= 500
+
 /**
  * 같은 계약서에 다시 찍은 파일을 올린다 — POST /api/v1/contracts/{id}/analyses (backend #13).
  * 최신 분석 시도 id는 올리기 직전에 단건 조회로 받는다(오래된 화면에서 보내도 서버가 409로 막는다).
@@ -328,6 +331,10 @@ export async function retakeContract(
       }
       return uploadContract(upload, accessToken)
     }
+    // 이미 분석 중이거나 끝난 계약서면 파일을 올리기 전에 멈춘다 (화면은 지금 상태로 보낸다)
+    if (!canRetake(status.processingStatus)) {
+      throw new ContractError('RETAKE_NOT_ALLOWED', '다시 올릴 수 있는 분석 상태가 아니에요.')
+    }
     previousAttemptId = status.analysisAttemptId!
   }
   try {
@@ -341,8 +348,9 @@ export async function retakeContract(
     upload.retakeRequest = null
     return result
   } catch (e) {
-    // 서버가 답을 줬으면(성공이 아닌 응답) 접수 여부를 아니까 잊는다. 네트워크 오류면 다음에 그대로 다시 보낸다
-    if (e instanceof ApiError) upload.retakeRequest = null
+    // 접수 여부를 아는 응답(4xx)이면 잊는다. 네트워크 오류나 5xx(502·504 등)는 서버가 접수했을 수 있으니
+    // 다음에 같은 시도 id·파일·동의 문서로 그대로 다시 보낸다
+    if (e instanceof ApiError && !outcomeUnknown(e)) upload.retakeRequest = null
     throw toUploadError(e, upload)
   }
 }
