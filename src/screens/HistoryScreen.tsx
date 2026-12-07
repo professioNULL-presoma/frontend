@@ -14,6 +14,8 @@ type Props = {
   onOpen: (contract: ContractSummary) => void
   /** 분석 중·다시 찍기 계약서 → 05 진행 화면 */
   onTrack: (contract: ContractSummary) => void
+  /** 분석 실패 계약서 → 같은 계약서에 다시 올리기 */
+  onRetry: (contract: ContractSummary) => void
   onNew: () => void
   /** 하단 탭: 다른 탭으로 (홈 탭은 목록 새로고침) */
   onSelectTab: (tab: Tab) => void
@@ -40,6 +42,7 @@ export function HistoryScreen({
   registeredId,
   onOpen,
   onTrack,
+  onRetry,
   onNew,
   onSelectTab,
   onUnauthorized,
@@ -208,7 +211,7 @@ export function HistoryScreen({
                           ? onOpen(c)
                           : v.action === 'track'
                             ? onTrack(c)
-                            : onNew()
+                            : onRetry(c)
                       }
                     >
                       {content}

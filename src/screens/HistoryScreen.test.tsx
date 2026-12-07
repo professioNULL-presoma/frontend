@@ -16,6 +16,7 @@ const setup = () => {
     accessToken: 't',
     onOpen: vi.fn(),
     onTrack: vi.fn(),
+    onRetry: vi.fn(),
     onNew: vi.fn(),
     onSelectTab: vi.fn(),
     onUnauthorized: vi.fn(),
@@ -46,11 +47,13 @@ describe('HistoryScreen', () => {
     expect(props.onOpen).toHaveBeenCalledWith(done)
   })
 
-  it('sends failed contracts to a new upload', async () => {
-    setMockContracts([c({ processingStatus: 'FAILED' })])
+  it('lets failed contracts be uploaded again as the same contract', async () => {
+    const failed = c({ processingStatus: 'FAILED' })
+    setMockContracts([failed])
     const props = setup()
     await userEvent.click(await screen.findByRole('button', { name: /분석 실패/ }))
-    expect(props.onNew).toHaveBeenCalledOnce()
+    expect(props.onRetry).toHaveBeenCalledWith(failed)
+    expect(props.onNew).not.toHaveBeenCalled()
   })
 
   it('opens the retake guide for retake-required contracts', async () => {

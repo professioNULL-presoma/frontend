@@ -13,6 +13,7 @@ import { Button } from '../components/Button'
 import { Icon } from '../components/Icon'
 import { IssueCard } from '../components/IssueCard'
 import { TopBar } from '../components/TopBar'
+import { AllFindingsView } from './AllFindingsView'
 import { formatWon, propertyTypeLabel } from '../data/analysisResult'
 import { formatDate } from './HistoryScreen'
 import './ResultScreen.css'
@@ -40,15 +41,29 @@ type ViewProps = {
   analysis: Analysis
   onBack?: () => void
   onShowQuestions?: (findingIds: string[]) => void
+  /** 고른 질문(findingId)을 밖에서 들고 있을 때. 07 질문 화면과 같이 쓴다 */
+  picked?: string[]
+  onPicksChange?: (findingIds: string[]) => void
   /** 06-1 전체 항목 보기 (아직 없음) */
   onShowAll?: () => void
 }
 
 /** 06 분석 결과 */
-export function ResultView({ analysis, onBack, onShowQuestions, onShowAll }: ViewProps) {
-  const [questions, setQuestions] = useState<string[]>([])
-  const toggleQuestion = (id: string) =>
-    setQuestions((q) => (q.includes(id) ? q.filter((x) => x !== id) : [...q, id]))
+export function ResultView({
+  analysis,
+  onBack,
+  onShowQuestions,
+  onShowAll,
+  picked,
+  onPicksChange,
+}: ViewProps) {
+  const [ownPicks, setOwnPicks] = useState<string[]>([])
+  const questions = picked ?? ownPicks
+  const toggleQuestion = (id: string) => {
+    const next = questions.includes(id) ? questions.filter((x) => x !== id) : [...questions, id]
+    if (onPicksChange) onPicksChange(next)
+    else setOwnPicks(next)
+  }
 
   const { findings, conditions } = analysis
   const cautionCount = count(findings, 'CAUTION')
@@ -195,6 +210,14 @@ type Props = {
   contractId: string
   accessToken: string
   onBack: () => void
+  picked: string[]
+  onPicksChange: (findingIds: string[]) => void
+  /** 07 집주인에게 물어볼 질문 */
+  onShowQuestions: () => void
+  /** 'all'이면 06-1 전체 항목. 같은 결과 데이터를 쓴다 */
+  view?: 'summary' | 'all'
+  /** 06-1 전체 항목으로 */
+  onShowAll?: () => void
   /** 아직 결과가 없으면(409) 05 진행 화면으로 */
   onNotReady: (contractId: string) => void
   onUnauthorized: () => void
@@ -210,6 +233,11 @@ export function ResultScreen({
   contractId,
   accessToken,
   onBack,
+  picked,
+  onPicksChange,
+  onShowQuestions,
+  view = 'summary',
+  onShowAll,
   onNotReady,
   onUnauthorized,
 }: Props) {
@@ -248,11 +276,31 @@ export function ResultScreen({
     setAttempt((n) => n + 1)
   }, [])
 
-  if (state.kind === 'ready') return <ResultView analysis={state.analysis} onBack={onBack} />
+  if (state.kind === 'ready' && view === 'all')
+    return (
+      <AllFindingsView
+        analysis={state.analysis}
+        picked={picked}
+        onPicksChange={onPicksChange}
+        onBack={onBack}
+        onShowQuestions={onShowQuestions}
+      />
+    )
+  if (state.kind === 'ready')
+    return (
+      <ResultView
+        analysis={state.analysis}
+        onBack={onBack}
+        picked={picked}
+        onPicksChange={onPicksChange}
+        onShowQuestions={onShowQuestions}
+        onShowAll={onShowAll}
+      />
+    )
 
   return (
     <div className="result">
-      <TopBar title="분석 결과" onBack={onBack} />
+      <TopBar title={view === 'all' ? '전체 항목' : '분석 결과'} onBack={onBack} />
       {state.kind === 'loading' ? (
         <p className="t-body-2 result__muted result__status" aria-busy="true">
           결과를 불러오고 있어요

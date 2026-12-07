@@ -36,6 +36,13 @@ describe('ResultView', () => {
     expect(screen.getByText('양호 3개 항목은 문제없어요')).toBeInTheDocument()
   })
 
+  it('links the good-findings row to all findings', async () => {
+    const onShowAll = vi.fn()
+    render(<ResultView analysis={analysis} onShowAll={onShowAll} />)
+    await userEvent.click(screen.getByRole('button', { name: /양호 3개 항목은 문제없어요/ }))
+    expect(onShowAll).toHaveBeenCalledOnce()
+  })
+
   it('shows a dash for amounts the contract does not have', () => {
     render(
       <ResultView
@@ -82,6 +89,9 @@ describe('ResultScreen', () => {
       contractId: 'c-1',
       accessToken: 't',
       onBack: vi.fn(),
+      picked: [],
+      onPicksChange: vi.fn(),
+      onShowQuestions: vi.fn(),
       onNotReady: vi.fn(),
       onUnauthorized: vi.fn(),
     }
