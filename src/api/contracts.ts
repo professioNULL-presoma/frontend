@@ -1,3 +1,4 @@
+import { sha256 } from '@noble/hashes/sha256'
 import { ApiError, request } from './client'
 
 type UploadResult = { contractId: string }
@@ -5,7 +6,7 @@ type UploadGrant = {
   uploadId: string
   uploadUrl: string
   objectUrl: string
-  headers: Record<string, string>
+  fields: Record<string, string>
 }
 type UploadedFile = { uploadId: string; objectUrl: string; uploadOrder: number }
 const preparedUpload = Symbol('preparedUpload')
@@ -194,19 +195,23 @@ export async function uploadContract(
   if (useMock) return mockUpload()
 
   try {
-    // 이미 PUT이 끝난 파일은 같은 계약서 제출을 재시도할 때 다시 올리지 않는다.
+    // 이미 올린 파일은 같은 계약서 제출을 재시도할 때 다시 올리지 않는다.
     for (const file of filesToUpload.slice(uploaded.length)) {
+      const checksum = sha256(new Uint8Array(await file.arrayBuffer()))
       const grant = await post<UploadGrant>('/v1/uploads', accessToken, {
         displayName: file.name,
         fileType: file.type,
         fileSizeBytes: file.size,
         consentDocumentId,
         agreed: true,
+        checksumSha256: btoa(String.fromCharCode(...checksum)),
       })
+      const form = new FormData()
+      for (const [name, value] of Object.entries(grant.fields)) form.append(name, value)
+      form.append('file', file)
       const response = await fetch(grant.uploadUrl, {
-        method: 'PUT',
-        headers: grant.headers,
-        body: file,
+        method: 'POST',
+        body: form,
         credentials: 'omit',
       })
       if (!response.ok)
