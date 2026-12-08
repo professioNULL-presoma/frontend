@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { clearSession, loadSession, saveSession, type LoginData, type Session } from './api/auth'
+import {
+  clearSession,
+  loadSession,
+  revokeSession,
+  saveSession,
+  type LoginData,
+  type Session,
+} from './api/auth'
+import { refreshSession } from './api/client'
+import { loadSavedLogin, SESSION_UPDATED } from './api/session'
 import {
   ContractError,
   checkRetake,
@@ -93,6 +102,7 @@ export function App({ maskContractFiles }: Props = {}) {
   const [hash, setHash] = useState(() => location.hash)
   const route = readRoute(hash)
   const [session, setSession] = useState<Session | null>(loadSession)
+  const [resuming, setResuming] = useState(() => !loadSession() && !!loadSavedLogin())
   const [loginNotice, setLoginNotice] = useState<string>()
   const [registeredId, setRegisteredId] = useState<string>()
   const pendingUpload = useRef<PendingUpload | null>(null)
@@ -130,6 +140,37 @@ export function App({ maskContractFiles }: Props = {}) {
     }
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
+  }, [])
+
+  useEffect(() => {
+    const sync = () => setSession(loadSession())
+    window.addEventListener(SESSION_UPDATED, sync)
+    window.addEventListener('storage', sync)
+    let cancelled = false
+    const saved = loadSavedLogin()
+    if (saved && !loadSession()) {
+      void refreshSession(saved.sessionId)
+        .then((token) => {
+          if (!cancelled && !token && loadSavedLogin()?.sessionId === saved.sessionId) {
+            clearSession(saved.sessionId)
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setLoginNotice('로그인 상태를 확인하지 못했어요. 다시 로그인해 주세요.')
+        })
+        .finally(() => {
+          if (!cancelled) setResuming(false)
+        })
+    } else {
+      void Promise.resolve().then(() => {
+        if (!cancelled) setResuming(false)
+      })
+    }
+    return () => {
+      cancelled = true
+      window.removeEventListener(SESSION_UPDATED, sync)
+      window.removeEventListener('storage', sync)
+    }
   }, [])
 
   const logout = useCallback(() => {
@@ -254,7 +295,8 @@ export function App({ maskContractFiles }: Props = {}) {
     ) : route === 'my' ? (
       <MyPageScreen
         nickname={session.nickname}
-        onLogout={() => {
+        onLogout={async () => {
+          if (session.sessionId) await revokeSession(session.sessionId)
           logout()
           go('#/')
         }}
@@ -302,7 +344,7 @@ export function App({ maskContractFiles }: Props = {}) {
   return (
     <>
       {import.meta.env.DEV && <ServerStatus />}
-      <AppShell>{screen}</AppShell>
+      <AppShell>{resuming ? <p role="status">로그인 상태를 확인하고 있어요.</p> : screen}</AppShell>
     </>
   )
 }

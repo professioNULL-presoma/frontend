@@ -1,4 +1,4 @@
-import { ApiError, request } from './client'
+import { ApiError, request, withSessionLock } from './client'
 import { currentMockConsentId } from './consents'
 
 /**
@@ -10,6 +10,7 @@ export type LoginData = {
   accessToken: string
   tokenType?: string
   expiresIn?: number
+  sessionId?: string
   user: { id?: string; email?: string; nickname: string }
 }
 type Envelope<T> =
@@ -145,17 +146,31 @@ export async function login(body: LoginRequest): Promise<LoginData> {
     res = await mockLogin(body)
   } else {
     try {
-      res = await request<Envelope<LoginData>>('/v1/sessions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      })
+      res = await withSessionLock(() =>
+        request<Envelope<LoginData>>('/v1/sessions', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
+      )
     } catch (e) {
       throw toAuthError(e, 'INVALID_CREDENTIALS', 401)
     }
   }
   if (!res.success) throw new AuthError(res.error.code, res.error.message)
   return res.data
+}
+
+export async function revokeSession(sessionId: string) {
+  await withSessionLock(() =>
+    request<void>('/v1/sessions/logout', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId }),
+    }),
+  )
 }
 
 export { clearSession, loadSession, saveSession, type Session } from './session'
