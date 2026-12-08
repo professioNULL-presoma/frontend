@@ -1,23 +1,61 @@
 import type { LoginData } from './auth'
 
-// 세션: 탭을 닫으면 사라지는 sessionStorage 에 둔다 (뼈대 단계).
 const KEY = 'jipsa.session'
-export type Session = { accessToken: string; nickname: string }
+const RESUME_KEY = 'jipsa.session.resume'
+export const SESSION_UPDATED = 'jipsa:session-updated'
+export type Session = { accessToken: string; nickname: string; sessionId?: string }
+type SavedLogin = { sessionId: string; nickname: string }
+const previousAccessTokens = new Set<string>()
 
 export function saveSession(data: LoginData) {
-  sessionStorage.setItem(
-    KEY,
-    JSON.stringify({ accessToken: data.accessToken, nickname: data.user.nickname }),
-  )
+  const {
+    accessToken,
+    sessionId,
+    user: { nickname },
+  } = data
+  previousAccessTokens.clear()
+  if (sessionId) {
+    // Keep only the metadata needed to resume. The refresh token stays in the HttpOnly cookie.
+    localStorage.setItem(RESUME_KEY, JSON.stringify({ sessionId, nickname }))
+  } else {
+    localStorage.removeItem(RESUME_KEY)
+  }
+  sessionStorage.setItem(KEY, JSON.stringify({ accessToken, nickname, sessionId }))
 }
 export function loadSession(): Session | null {
   try {
     const raw = sessionStorage.getItem(KEY)
-    return raw ? (JSON.parse(raw) as Session) : null
+    const session = raw ? (JSON.parse(raw) as Session) : null
+    if (session?.sessionId && session.sessionId !== loadSavedLogin()?.sessionId) return null
+    return session
   } catch {
     return null
   }
 }
-export function clearSession() {
+export function loadSavedLogin(): SavedLogin | null {
+  try {
+    const raw = localStorage.getItem(RESUME_KEY)
+    return raw ? (JSON.parse(raw) as SavedLogin) : null
+  } catch {
+    return null
+  }
+}
+export function updateAccessToken(sessionId: string, accessToken: string) {
+  const saved = loadSavedLogin()
+  if (saved?.sessionId !== sessionId) return false
+  const previous = loadSession()
+  if (previous) previousAccessTokens.add(previous.accessToken)
+  sessionStorage.setItem(KEY, JSON.stringify({ ...saved, accessToken }))
+  window.dispatchEvent(new Event(SESSION_UPDATED))
+  return true
+}
+export function ownsAccessToken(session: Session, authorization: string | null) {
+  if (!authorization?.startsWith('Bearer ')) return false
+  const accessToken = authorization.slice(7)
+  return session.accessToken === accessToken || previousAccessTokens.has(accessToken)
+}
+export function clearSession(sessionId = loadSession()?.sessionId) {
+  if (sessionId && loadSavedLogin()?.sessionId === sessionId) localStorage.removeItem(RESUME_KEY)
+  previousAccessTokens.clear()
   sessionStorage.removeItem(KEY)
 }
