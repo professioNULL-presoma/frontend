@@ -11,6 +11,9 @@ const paths = {
   info: ['M12 16v-4', 'M12 8h.01'],
   check: ['M20 6 9 17l-5-5'],
   plus: ['M5 12h14', 'M12 5v14'],
+  minus: ['M5 12h14'],
+  undo: ['M9 4 4 9l5 5', 'M4 9h10a6 6 0 0 1 0 12h-3'],
+  selectArea: ['M4 8V4h4', 'M16 4h4v4', 'M4 16v4h4', 'M16 20h4v-4', 'M8 12h8', 'M12 8v8'],
   chevronRight: ['m9 18 6-6-6-6'],
   chevronDown: ['m6 9 6 6 6-6'],
   camera: [

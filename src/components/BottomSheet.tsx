@@ -10,16 +10,27 @@ type Props = {
   children: ReactNode
   /** 시트 하단 고정 영역 (버튼 등) */
   footer?: ReactNode
+  /** 문서 편집과 미리보기는 더 넓은 작업 공간을 사용한다. */
+  layout?: 'default' | 'document'
+  titleDetail?: ReactNode
 }
 
 const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 /**
  * toss.md bottom-sheet: 모바일 dialog 대체. scrim(bg-overlay) + 위쪽 20px 라운드.
  * 열리면 포커스를 시트 안에 가두고, Esc·바깥 누르기로 닫히며, 닫히면 원래 자리로 포커스를 돌려준다.
  */
-export function BottomSheet({ open, title, onClose, children, footer }: Props) {
+export function BottomSheet({
+  open,
+  title,
+  onClose,
+  children,
+  footer,
+  layout,
+  titleDetail,
+}: Props) {
   const titleId = useId()
   const sheetRef = useRef<HTMLDivElement>(null)
 
@@ -64,7 +75,7 @@ export function BottomSheet({ open, title, onClose, children, footer }: Props) {
       <div className="sheet__scrim" aria-hidden="true" onClick={onClose} />
       <div
         ref={sheetRef}
-        className="sheet"
+        className={layout === 'document' ? 'sheet sheet--document' : 'sheet'}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -73,6 +84,7 @@ export function BottomSheet({ open, title, onClose, children, footer }: Props) {
           <h2 id={titleId} className="t-title-1">
             {title}
           </h2>
+          {titleDetail}
           <button type="button" className="sheet__close" aria-label="닫기" onClick={onClose}>
             <Icon name="x" size={22} strokeWidth={2} />
           </button>

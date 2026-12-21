@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
-const allowed = new Set(['src/styles/tokens.css'])
+const allowed = new Set([join('src', 'styles', 'tokens.css')])
 const rules = [
   [/#[0-9a-fA-F]{3,8}\b/, 'raw hex color; use var(--color-*)'],
   [/\b(?:rgb|rgba|hsl|hsla|oklch)\(/, 'raw color function; use var(--color-*)'],
