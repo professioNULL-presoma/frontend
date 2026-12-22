@@ -1,4 +1,4 @@
-/* global URL, Response, document, sessionStorage, getComputedStyle */
+/* global URL, Response, document, sessionStorage, getComputedStyle, FontFace */
 // 실제 브라우저·워커로 합성 문서를 처리하고 네트워크 경계에서 결과를 검사한다.
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
@@ -37,9 +37,15 @@ const browser = await chromium
     throw e
   })
 
+const fontPath = '@expo-google-fonts/nanum-gothic/400Regular/NanumGothic_400Regular.ttf'
+const fixtureFont = readFileSync(new URL(import.meta.resolve(fontPath)))
+
 async function fixtures(page) {
   const photo = Buffer.from(
-    await page.evaluate(() => {
+    await page.evaluate(async (fontData) => {
+      // OS의 대체 글꼴에 따라 같은 서명란도 다른 모양으로 스캔되는 것을 막는다.
+      const font = new FontFace('MaskingFixture', 'url(data:font/ttf;base64,' + fontData + ')')
+      document.fonts.add(await font.load())
       const sheet = document.createElement('canvas')
       sheet.width = 1400
       sheet.height = 1580
@@ -47,9 +53,9 @@ async function fixtures(page) {
       g.fillStyle = 'white'
       g.fillRect(0, 0, 1400, 1580)
       g.fillStyle = 'black'
-      g.font = 'bold 60px "Malgun Gothic", sans-serif'
+      g.font = 'bold 60px MaskingFixture'
       g.fillText('가상 임대차계약서', 110, 140)
-      g.font = '46px "Malgun Gothic", sans-serif'
+      g.font = '46px MaskingFixture'
       const fields = [
         ['보증금', '50,000,000 원'],
         ['월세', '450,000 원'],
@@ -76,7 +82,7 @@ async function fixtures(page) {
       g.bezierCurveTo(990, 1120, 785, 1370, 1025, 1260)
       g.stroke()
       return sheet.toDataURL('image/jpeg', 0.97).split(',')[1]
-    }),
+    }, fixtureFont.toString('base64')),
     'base64',
   )
   const pdf = await PDFDocument.create()
@@ -133,10 +139,7 @@ async function fixtures(page) {
 async function koreanSheet() {
   const pdf = await PDFDocument.create()
   pdf.registerFontkit(fontkit)
-  const source = '@expo-google-fonts/nanum-gothic/400Regular/NanumGothic_400Regular.ttf'
-  const font = await pdf.embedFont(readFileSync(new URL(import.meta.resolve(source))), {
-    subset: true,
-  })
+  const font = await pdf.embedFont(fixtureFont, { subset: true })
   const sheet = pdf.addPage([595, 842])
   const fields = []
   function cell(text, x, top, mask = false, color = rgb(0, 0, 0)) {
@@ -458,6 +461,15 @@ async function run(kind, width, height) {
         .locator('.sheet')
         .evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
       assert.equal(grant, undefined)
+      const next = button(i === count - 1 ? '가린 파일 올리기' : '다음 쪽 보기')
+      const notice = page.getByText('서명과 도장은 꼭 직접 확인해 주세요', { exact: true })
+      for (const item of [notice, next]) {
+        const box = await item.boundingBox()
+        assert.ok(
+          box && box.y >= 0 && box.y + box.height <= height,
+          'confirmation outside viewport',
+        )
+      }
       const stats = await canvas.evaluate(
         (c, { digital, manual }) => {
           const ctx = c.getContext('2d')
@@ -472,15 +484,22 @@ async function run(kind, width, height) {
           }
           const samples = digital
             ? [
-                [0.18, 0.422],
-                [0.18, 0.561],
+                ['주민등록번호', 0.18, 0.422],
+                ['전화번호', 0.18, 0.561],
               ]
             : [
-                ...[560, 700, 840, 980, 1120, 1260].map((y) => [0.438, y / 1580]),
-                [1190 / 1400, 1380 / 1580],
-                [900 / 1400, 1270 / 1580],
+                ['이름', 0.438, 560 / 1580],
+                ['주민등록번호', 0.438, 700 / 1580],
+                ['전화번호', 0.438, 840 / 1580],
+                ['주소', 0.438, 980 / 1580],
+                ['계좌번호', 0.438, 1120 / 1580],
+                ['서명란 이름', 0.438, 1260 / 1580],
+                ['도장', 1190 / 1400, 1380 / 1580],
+                ['펜 서명', 900 / 1400, 1270 / 1580],
+                ['서명란 이름 왼쪽', 545 / 1400, 1260 / 1580],
+                ['서명란 이름 오른쪽', 660 / 1400, 1260 / 1580],
               ]
-          if (manual) samples.push([0.81, 0.125])
+          if (manual) samples.push(['수동 가리기', 0.81, 0.125])
           const heading = ctx.getImageData(
             Math.round(c.width * 0.12),
             Math.round(c.height * 0.04),
@@ -489,15 +508,19 @@ async function run(kind, width, height) {
           )
           return {
             hasTitle: !digital || heading.data.some((channel) => channel < 80),
-            missed: samples.flatMap(([x, y], index) => (dark(x, y) ? [] : [index])),
+            missed: samples.flatMap(([field, x, y]) => (dark(x, y) ? [] : [field])),
             moneyVisible: !dark(0.51, 253 / 1580) && !dark(0.51, 395 / 1580),
           }
         },
         { digital: kind === 'pdf' && i === 1, manual: i === 0 },
       )
-      assert.deepEqual(stats, { missed: [], moneyVisible: true, hasTitle: true })
+      assert.deepEqual(
+        stats,
+        { missed: [], moneyVisible: true, hasTitle: true },
+        `${kind} ${i + 1}쪽 검사 실패 ${JSON.stringify(stats)}`,
+      )
       keep(kind + '-preview-' + i + '.png', await page.screenshot())
-      await button(i === count - 1 ? '가린 파일 올리기' : '다음 쪽 보기').click()
+      await next.click()
     }
     await page.waitForURL('**/#/analysis/test')
     assert.equal(registered.files.length, 1)
