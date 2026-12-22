@@ -12,7 +12,8 @@ const buildingNote =
   /^([1-9]\d{0,3})번등기는건물만에관한것임(?:열람(\d{2})용(\d{2})|(\d{4}))(년\d{1,2}월\d{1,2}일)부기$/
 const deposit = /(?:임대차|임차)?보증금(?:금)?(\d{1,3}(?:,\d{3})+|\d+)원/g
 const residentId = /(?<!\d)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])[\p{Pd}−]?\d{7}(?!\d)/u
-const title = /집합건물|전유부분|1동의건물|건물의표시|토지의표시|제?\d{1,3}층제?\d{1,5}호/g
+const title =
+  /집합건물|전유부분|1동의건물|건물의표시|토지의표시|(?<!\d)제?(\d{1,3})층제?(\d{1,5})호/g
 const guard =
   /말소|가압류|압류|가처분|신탁|경매|근저당|채권|소유권|전세권|임차권|회복|경정|일부취소|등기목적|권리변경/
 const invalid = (): never => {
@@ -28,7 +29,7 @@ function checkedDate(raw: string) {
     value.getUTCDate() !== day
   )
     invalid()
-  return raw
+  return raw.slice(0, 4) + '년' + month + '월' + day + '일'
 }
 
 // 표의 다음 줄로 넘어간 원인·금액·부기만 묶는다. 알 수 없는 행은 계속 거절한다.
@@ -50,6 +51,38 @@ function registryLines(text: string) {
     } else lines.push(line)
   }
   return lines
+}
+
+// 접수일과 채권최고액 사이에서만 접수번호·계약일을 구분한다.
+// 공동담보목록 번호와 인적 사항은 유효한 형식인지 확인한 뒤 모두 버린다.
+function mortgageFacts(suffix: string, name: string, sum: string) {
+  if (residentId.test(sum.replace(/,/g, ''))) invalid()
+  const offset = suffix.indexOf(sum)
+  const before = /^(?:제[1-9]\d{0,8}호)?(?:(\d{4}년\d{1,2}월\d{1,2}일)(설정계약|변경계약))?$/.exec(
+    suffix.slice(0, offset),
+  )
+  if (!before) return invalid()
+  if (before[1]) {
+    checkedDate(before[1])
+    if (before[2] !== (name === '근저당권설정' ? '설정계약' : '변경계약')) invalid()
+  }
+  const [parties = '', joint, extra] = suffix.slice(offset + sum.length).split('공동담보')
+  if (
+    extra !== undefined ||
+    !/^(?:채무자[가-힣A-Za-z]{1,50})?(?:근저당권자[가-힣A-Za-z]{1,50})?$/.test(parties)
+  )
+    invalid()
+  const rest = parties.replace('근저당권자', '') + (joint ?? '')
+  if (
+    guard.test(rest) ||
+    /최고액|[금원]|증액|감액|변경|이전|해지|해제|취소|제외|없|아님|아니|부인/.test(rest) ||
+    (joint !== undefined && /(?:비|미|아닌)$/.test(parties))
+  )
+    invalid()
+  if (joint === undefined) return [sum]
+  if (joint && !/^(?:목록제(?:\d{4}-)?[1-9]\d{0,8}호|[가-힣A-Za-z]{0,20}주소)$/.test(joint))
+    invalid()
+  return [sum, '공동담보']
 }
 
 function leaseFacts(suffix: string) {
@@ -83,6 +116,25 @@ export function registryPreview(pages: string[]): string[][] {
     if (!['갑구', '을구'].includes(section) || filled.has(section) || empty.has(section)) invalid()
     empty.add(section)
   }
+  // AI는 표제부에서 첫 층·호만 읽는다. 다른 호실이 섞였으면 선택하지 않는다.
+  let unit: string | undefined
+  function titleFields(text: string) {
+    const fields: string[] = []
+    for (const match of text.matchAll(title)) {
+      if (!match[1]) {
+        fields.push(match[0])
+        continue
+      }
+      // 순위번호와 층 숫자가 붙지 않도록 '제'를 명시한다.
+      const value = '제' + Number(match[1]) + '층제' + match[2] + '호'
+      if (unit && unit !== value) invalid()
+      unit = value
+      fields.push(value)
+    }
+    if (/(?:지하|[-−])제?\d{1,3}층/.test(text) || /\d층|\d호/.test(text.replace(title, '')))
+      invalid()
+    return fields
+  }
   let viewed: string | undefined
   const result = pages.map((text) => {
     if (!text.trim() || text.length > 100000) invalid()
@@ -111,7 +163,7 @@ export function registryPreview(pages: string[]): string[][] {
         output.push('[' + section + ']')
         if (section === '표제부') {
           if (guard.test(extra)) invalid()
-          output.push(...(extra.match(title) ?? []))
+          output.push(...titleFields(extra))
         } else if (extra === '기록사항없음') {
           noEntries()
           output.push(extra)
@@ -138,8 +190,11 @@ export function registryPreview(pages: string[]): string[][] {
       if (empty.has(section)) invalid()
       filled.add(section)
       if (section === '표제부' && row && !guard.test(compact)) {
-        const fields = compact.match(title) ?? []
-        const received = date.exec(compact)?.[0]
+        const description = row[2]!.replace(/\s/g, '')
+        const fields = titleFields(description)
+        const days = description.match(new RegExp(date, 'g')) ?? []
+        if (days.length > 1) invalid()
+        const received = days[0] && checkedDate(days[0])
         if (!fields.length && !received) invalid()
         output.push([row[1], received, ...fields].filter(Boolean).join(' '))
         continue
@@ -159,7 +214,7 @@ export function registryPreview(pages: string[]): string[][] {
       }
       const received = date.exec(body)
       if (!received) return invalid()
-      checkedDate(received[0])
+      const receivedOn = checkedDate(received[0])
       const prefix = body.slice(0, received.index)
       const ref = reference.exec(prefix)
       const target = ref?.[1]
@@ -182,16 +237,17 @@ export function registryPreview(pages: string[]): string[][] {
         id.startsWith(target + '-') &&
         suffix.includes('계약인수') &&
         suffix.includes('채무자')
-      const remainder = lease ? suffix.replaceAll('임차권자', '') : suffix.replace(amount, '')
+      if (sums.length !== (debt && !debtorOnly ? 1 : 0)) invalid()
+      const remainder = lease ? suffix.replaceAll('임차권자', '') : suffix
+      if ((!debt || debtorOnly) && (guard.test(remainder) || /\d번/.test(remainder))) invalid()
+      // 채무자만 바뀐 경우에는 원래 금액을 유지한다. 불완전한 금액 변경은 보류한다.
       if (
-        sums.length !== (debt && !debtorOnly ? 1 : 0) ||
-        guard.test(remainder) ||
-        /\d번/.test(remainder)
+        debtorOnly &&
+        /최고|금액|보증금|[금\d*]원|금[\d*]|증액|감액|공동담보|해지|해제|취소|없|아님|아니/.test(
+          remainder,
+        )
       )
         invalid()
-      // 채무자만 바뀐 경우에는 원래 금액을 유지한다. 불완전한 금액 변경은 보류한다.
-      if (debtorOnly && /최고|금액|보증금|[금\d*]원|금[\d*]|증액|감액/.test(remainder)) invalid()
-      if (debt && !debtorOnly && /[금원\d]|최고액/.test(remainder)) invalid()
       if (cancelled) {
         // AI는 말소 행 전체에서 대상을 찾는다. 접수일 뒤의 추가 대상을 지우지 않는다.
         if (suffix || !target || records.get(target) !== name) return invalid()
@@ -204,9 +260,11 @@ export function registryPreview(pages: string[]): string[][] {
       }
       records.set(id, cancelled ? null : name)
       const label = cancelled ? prefix : (ref?.[0] ?? '') + name
-      const facts = lease ? leaseFacts(suffix) : debtorOnly ? ['채무자', '계약인수'] : sums
-      if (debt && suffix.includes('공동담보')) facts.push('공동담보')
-      output.push([id, label, received[0], ...facts].join(' '))
+      let facts: string[] = []
+      if (lease) facts = leaseFacts(suffix)
+      else if (debtorOnly) facts = ['채무자', '계약인수']
+      else if (debt) facts = mortgageFacts(suffix, name, sums[0]!)
+      output.push([id, label, receivedOn, ...facts].join(' '))
     }
     if (!output.length || output.length > 100) invalid()
     // 백엔드가 PDF 텍스트를 검사하는 방식대로 줄 사이 공백까지 제거한 결과도 대조한다.

@@ -37,6 +37,85 @@ it('keeps the viewing date and joint collateral flag without copying time or add
   expect(() => registryPreview([source + ' 소유자 OTHER'])).toThrow()
 })
 
+it('compares normalized viewing dates and preserves the same real receipt date', () => {
+  const title = page.replace('2018년1월1일', '2018년01월01일')
+  const rows = registryPreview([
+    '열람일시: 2026년09월02일 10시23분\n' + title,
+    mortgage.replace('3월2일', '03월02일') + '\n열람일 2026년9월2일',
+  ]).flat()
+  expect(rows.filter((line) => line.startsWith('열람일'))).toEqual(['열람일 2026년9월2일'])
+  expect(rows).toContain('1 2018년1월1일 제3층제301호')
+  expect(rows.at(-1)).toBe('1 근저당권설정 2024년3월2일 채권최고액금120,000,000원')
+})
+
+it('separates a title rank from a floor with no date or prefix', () => {
+  const title = page.replace('2018년1월1일 제3층 제301호', '3층301호')
+  expect(registryPreview([title, mortgage])[0]).toContain('1 제3층제301호')
+})
+
+it.each([
+  '2018년2월31일 제3층 제301호',
+  '2018년1월1일 제3층 제301호 제5층 제502호',
+  '2018년1월1일 제3층 제301호 제3층 제302호',
+  '2018년1월1일 제3층 제301호\n2 2019년5월14일 제5층 제301호',
+  '2018년1월1일 제1234층 제301호',
+  '2018년1월1일 지하 제3층 제301호',
+])('rejects an invalid date or ambiguous unit in the title (%#)', (text) => {
+  const title = page.replace('2018년1월1일 제3층 제301호', text)
+  expect(() => registryPreview([title, mortgage])).toThrow('unsupported registry')
+})
+
+it('checks conflicting units in the heading and across pages', () => {
+  const [header, records] = page.split('\n1 2018년1월1일 ')
+  expect(() => registryPreview([header + ' 제5층 제502호', '1 ' + records, mortgage])).toThrow(
+    'unsupported registry',
+  )
+  expect(registryPreview([header + ' 3층301호', '1 ' + records, mortgage])[0]).toContain(
+    '제3층제301호',
+  )
+})
+
+it('retains only the receipt day, amount and joint flag from explicit mortgage details', () => {
+  const row =
+    mortgage.replace('채권최고액', '제987654호 2024년3월1일 설정계약 채권최고액') +
+    ' 근저당권자 합성은행 공동담보목록 제2024-123호'
+  const change =
+    '1-1 1번근저당권변경 2025년2월1일 제456호 2025년1월31일 변경계약 채권최고액 금80,000,000원'
+  expect(registryPreview([page, row + '\n' + change])[1]).toEqual([
+    '1 근저당권설정 2024년3월2일 채권최고액금120,000,000원 공동담보',
+    '1-1 1번근저당권변경 2025년2월1일 채권최고액금80,000,000원',
+  ])
+})
+
+it.each([
+  '공동담보 없음',
+  '공동담보 해제',
+  '공동담보 아님',
+  '공동담보 공동담보',
+  '공동담보목록 제2024-123호 9번',
+  '공동담보목록 제2024-123호 금100원',
+  '공동담보목록 제2024-123',
+  '제123호',
+  '근저당권자변경',
+  '근저당권자이전',
+  '금백만원',
+  '비공동담보목록 제2024-123호',
+])('rejects ambiguous joint collateral and numbers in unknown positions (%#)', (text) => {
+  expect(() => registryPreview([page, mortgage + ' ' + text])).toThrow('unsupported registry')
+})
+
+it.each([
+  '제123호 제456호',
+  '제1234번',
+  '2024년2월30일 설정계약',
+  '2024년3월1일 변경계약',
+  '2024년3월1일',
+  '2024년3월1일 설정계약 금100원',
+])('rejects an unknown or invalid mortgage prefix (%#)', (text) => {
+  const row = mortgage.replace('채권최고액', text + ' 채권최고액')
+  expect(() => registryPreview([page, row])).toThrow('unsupported registry')
+})
+
 it('preserves explicit empty records and supported cancellation rows', () => {
   expect(registryPreview([page + '\n기록사항 없음'])[0]?.at(-1)).toBe('기록사항없음')
   const row = '2 1번근저당권설정등기말소 2024년4월1일'
@@ -220,6 +299,8 @@ it.each([
   '계약인수 채무자 최고액미상',
   '계약인수 채무자 증액 금100원',
   '계약인수 채무자 2번',
+  '채무자 TEST 계약인수 아님',
+  '계약인수 채무자 공동담보 해제',
   '계약인수 채무자 등기말소',
 ])('does not treat incomplete or ambiguous mortgage changes as debtor-only (%#)', (details) => {
   expect(() => registryPreview([page, mortgage, debtor + ' ' + details])).toThrow(
@@ -247,6 +328,10 @@ it('uses the backend identifier guard for all retained numeric fields', () => {
     'unsupported registry',
   )
   expect(() => registryPreview([page, mortgage.replace('120,000,000', syntheticId)])).toThrow(
+    'unsupported registry',
+  )
+  const commaSeparated = '1,001,010,000,000'
+  expect(() => registryPreview([page, mortgage.replace('120,000,000', commaSeparated)])).toThrow(
     'unsupported registry',
   )
   const lease = leased + ' 임차보증금 금200원 임차권자 TESTLEASE ' + syntheticId
