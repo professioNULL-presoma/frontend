@@ -160,8 +160,12 @@ async function registryFile() {
     '1 2018년1월1일 제3층제301호',
     '[갑구]',
     '1 소유권이전 2019년5월14일 소유자 김가상',
+    '1-1 민간임대주택등기 2020년1월1일 임대사업자 예시인',
     '[을구]',
-    '기록사항없음',
+    '1 근저당권설정 2024년3월2일 채권최고액 금120,000,000원 채무자 가상인',
+    '1-1 1번근저당권변경 2025년1월1일 계약인수 채무자 견본인',
+    '2 주택임차권 2025년2월1일 임차보증금 금70,000,000원 임차권자 예시인',
+    '2-1 2번 등기는 건물만에 관한 것임 2025년2월3일 부기',
   ]
   lines.forEach((line, i) => cell(line, 55, 100 + i * 30))
   return {
@@ -269,7 +273,11 @@ async function checkRegistry(page, button) {
   await button('등기부 항목 확인하기').click()
   const preview = await page.locator('.masking__preview').innerText()
   assert.match(preview, /소유권이전 2019년5월14일/)
-  assert.doesNotMatch(preview, /김가상/)
+  assert.match(preview, /민간임대주택등기/)
+  assert.match(preview, /채무자 계약인수/)
+  assert.match(preview, /임차보증금금70,000,000원/)
+  assert.match(preview, /2번등기는건물만에관한것임 2025년2월3일 부기/)
+  assert.doesNotMatch(preview, /김가상|예시인|가상인|견본인/)
   assert.equal(await button('등기부 사본 만들기').isEnabled(), false)
   await page.locator('.masking__confirm').click()
   await button('등기부 사본 만들기').click()
@@ -279,6 +287,7 @@ async function checkRegistry(page, button) {
   assert.equal(download.suggestedFilename(), 'masked-registry.pdf')
   const bytes = readFileSync(await download.path())
   assert.ok(!bytes.equals(file.buffer))
+  keep('masked-registry.pdf', bytes)
   const doc = await PDFDocument.load(bytes)
   assert.equal(doc.getPageCount(), 1)
   assert.equal(doc.getTitle(), undefined)

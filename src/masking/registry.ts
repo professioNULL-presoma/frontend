@@ -1,4 +1,4 @@
-// 원문 대신 #22에서 읽을 수 있는 등기 항목만 새 문서로 옮긴다.
+// AI의 텍스트 등기부 파서가 읽는 항목만 새 문서로 옮긴다.
 // 알 수 없는 행을 조용히 버리면 권리나 채권이 없는 것으로 읽힐 수 있다.
 const heading = /^[【〖[](표제부|갑구|을구)[】〗\]]/
 const date = /\d{4}년\d{1,2}월\d{1,2}일/
@@ -6,13 +6,70 @@ const rank = /[1-9]\d{0,3}(?:-\d{1,3})?/
 const entry = new RegExp('^(' + rank.source + ')\\s+(.+)$')
 const reference = new RegExp('^(' + rank.source + ')번')
 const purpose =
-  /^(소유권(?:이전|보존)|등기명의인표시(?:변경|경정)?|근저당권(?:설정|변경|이전)|가압류|압류|가처분|신탁|(?:강제|임의)?경매개시결정|전세권설정|주택임차권)(?:등기)?(말소)?$/
+  /^(민간임대주택등기|소유권(?:이전|보존)|등기명의인표시(?:변경|경정)?|근저당권(?:설정|변경|이전)|가압류|압류|가처분|신탁|(?:강제|임의)?경매개시결정|전세권설정|주택임차권)(?:등기)?(말소)?$/
 const amount = /채권최고액(?:금)?(?:\d{1,3}(?:,\d{3})+|\d+)원/g
+const buildingNote =
+  /^([1-9]\d{0,3})번등기는건물만에관한것임(?:열람(\d{2})용(\d{2})|(\d{4}))(년\d{1,2}월\d{1,2}일)부기$/
+const deposit = /(?:임대차|임차)?보증금(?:금)?(\d{1,3}(?:,\d{3})+|\d+)원/g
+const residentId = /(?<!\d)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])[\p{Pd}−]?\d{7}(?!\d)/u
 const title = /집합건물|전유부분|1동의건물|건물의표시|토지의표시|제?\d{1,3}층제?\d{1,5}호/g
 const guard =
   /말소|가압류|압류|가처분|신탁|경매|근저당|채권|소유권|전세권|임차권|회복|경정|일부취소|등기목적|권리변경/
 const invalid = (): never => {
   throw new Error('unsupported registry')
+}
+
+function checkedDate(raw: string) {
+  const [year, month, day] = raw.split(/[년월일]/).map(Number)
+  const value = new Date(Date.UTC(year!, month! - 1, day))
+  if (
+    value.getUTCFullYear() !== year ||
+    value.getUTCMonth() + 1 !== month ||
+    value.getUTCDate() !== day
+  )
+    invalid()
+  return raw
+}
+
+// 표의 다음 줄로 넘어간 원인·금액·부기만 묶는다. 알 수 없는 행은 계속 거절한다.
+function registryLines(text: string) {
+  const lines: string[] = []
+  for (const line of text.split('\n')) {
+    const compact = line.replace(/\s/g, '')
+    if (!compact) continue
+    const previous = lines.at(-1)
+    if (
+      previous &&
+      !entry.test(line.trim()) &&
+      /^(?:제\d+호|계약인수|채무자|(?:임대차|임차)?보증금|(?:열람\d{2}용\d{2}|\d{4})년\d{1,2}월\d{1,2}일부기$)/.test(
+        compact,
+      ) &&
+      /근저당권변경|주택임차권|등기는건물만에관한것임/.test(previous.replace(/\s/g, ''))
+    ) {
+      lines[lines.length - 1] += compact
+    } else lines.push(line)
+  }
+  return lines
+}
+
+function leaseFacts(suffix: string) {
+  const values = Array.from(suffix.matchAll(deposit))
+  const labels = suffix.match(/보증금/g)?.length ?? 0
+  // 금액을 판독할 수 없어도 임차권 자체는 남긴다. 중복 표기는 추정하지 않는다.
+  if (values.length !== labels || !values.length) return []
+  const first = values[0]!
+  const digits = first[1]!.replace(/,/g, '')
+  if (residentId.test(digits)) invalid()
+  if (labels === 2) {
+    const second = values[1]!
+    const detail = first[0] + '(' + second[0] + '중반환되지아니한금액)'
+    if (
+      !suffix.startsWith(detail, first.index) ||
+      BigInt(digits) > BigInt(second[1]!.replace(/,/g, ''))
+    )
+      return []
+  } else if (labels !== 1) return []
+  return BigInt(digits) > 0n ? ['임차보증금금' + first[1] + '원'] : []
 }
 
 export function registryPreview(pages: string[]): string[][] {
@@ -26,12 +83,24 @@ export function registryPreview(pages: string[]): string[][] {
     if (!['갑구', '을구'].includes(section) || filled.has(section) || empty.has(section)) invalid()
     empty.add(section)
   }
+  let viewed: string | undefined
   const result = pages.map((text) => {
     if (!text.trim() || text.length > 100000) invalid()
     const output: string[] = []
-    for (const line of text.split('\n')) {
+    for (const line of registryLines(text)) {
       const compact = line.replace(/\s/g, '')
       if (!compact) continue
+      // 별도 열람일 행의 날짜만 전달한다. 시각과 다른 메타데이터는 복사하지 않는다.
+      const view =
+        /^열람일(?:시|자)?[:：]?(\d{4}년\d{1,2}월\d{1,2}일)(?:(?:[01]?\d|2[0-3])시[0-5]?\d분(?:[0-5]?\d초)?)?$/.exec(
+          compact,
+        )
+      if (view) {
+        const day = checkedDate(view[1]!)
+        if (viewed && viewed !== day) invalid()
+        viewed = day
+        continue
+      }
       const head = heading.exec(compact)
       if (head) {
         section = head[1]!
@@ -77,26 +146,54 @@ export function registryPreview(pages: string[]): string[][] {
       }
       if (!row || !['갑구', '을구'].includes(section)) return invalid()
       const body = row[2]!.replace(/\s/g, '')
+      const id = row[1]!
+      if (records.has(id)) invalid()
+      const note = buildingNote.exec(body)
+      if (note) {
+        const target = note[1]!
+        if (section !== '을구' || !id.startsWith(target + '-') || !records.get(target)) invalid()
+        const day = checkedDate((note[4] ?? note[2]! + note[3]!) + note[5])
+        records.set(id, '건물 한정 부기')
+        output.push([id, target + '번등기는건물만에관한것임', day, '부기'].join(' '))
+        continue
+      }
       const received = date.exec(body)
       if (!received) return invalid()
+      checkedDate(received[0])
       const prefix = body.slice(0, received.index)
       const ref = reference.exec(prefix)
       const target = ref?.[1]
       const action = purpose.exec(prefix.slice(ref?.[0].length ?? 0))
-      if (!action || records.has(row[1]!)) return invalid()
+      if (!action) return invalid()
       const name = action[1]!
       const cancelled = Boolean(action[2])
       const suffix = body.slice(received.index + received[0].length)
-      const sums = suffix.match(amount) ?? []
-      const remainder = suffix.replace(amount, '')
-      const debt = !cancelled && (name === '근저당권설정' || name === '근저당권변경')
-      if (sums.length !== (debt ? 1 : 0) || guard.test(remainder) || /\d번/.test(remainder))
+      if (name === '민간임대주택등기' && (section !== '갑구' || prefix.endsWith('등기등기')))
         invalid()
-      // 금액 표시가 생략된 추가 금액이나 별도 순위를 지우고 한 건으로 보내지 않는다.
-      if (debt && /[금원\d]|최고액/.test(remainder)) invalid()
-      if (name.startsWith('근저당권') && section !== '을구') invalid()
+      if ((name.startsWith('근저당권') || name === '주택임차권') && section !== '을구') invalid()
+      const sums = suffix.match(amount) ?? []
+      const lease = !cancelled && name === '주택임차권'
+      const debt = !cancelled && (name === '근저당권설정' || name === '근저당권변경')
+      const debtorOnly =
+        !cancelled &&
+        name === '근저당권변경' &&
+        !sums.length &&
+        !!target &&
+        id.startsWith(target + '-') &&
+        suffix.includes('계약인수') &&
+        suffix.includes('채무자')
+      const remainder = lease ? suffix.replaceAll('임차권자', '') : suffix.replace(amount, '')
+      if (
+        sums.length !== (debt && !debtorOnly ? 1 : 0) ||
+        guard.test(remainder) ||
+        /\d번/.test(remainder)
+      )
+        invalid()
+      // 채무자만 바뀐 경우에는 원래 금액을 유지한다. 불완전한 금액 변경은 보류한다.
+      if (debtorOnly && /최고|금액|보증금|[금\d*]원|금[\d*]|증액|감액/.test(remainder)) invalid()
+      if (debt && !debtorOnly && /[금원\d]|최고액/.test(remainder)) invalid()
       if (cancelled) {
-        // #24는 말소 행 전체에서 대상을 찾는다. 접수일 뒤의 추가 대상을 지우지 않는다.
+        // AI는 말소 행 전체에서 대상을 찾는다. 접수일 뒤의 추가 대상을 지우지 않는다.
         if (suffix || !target || records.get(target) !== name) return invalid()
         records.set(target, null)
       } else if (name === '근저당권변경' || name === '근저당권이전') {
@@ -105,14 +202,29 @@ export function registryPreview(pages: string[]): string[][] {
       } else if (target && (name === '근저당권설정' || !records.get(target))) {
         invalid()
       }
-      records.set(row[1]!, cancelled ? null : name)
-      // #24의 목적 형식에 맞춰 비말소 행의 끝에 붙은 '등기'만 뺀다.
+      records.set(id, cancelled ? null : name)
       const label = cancelled ? prefix : (ref?.[0] ?? '') + name
-      output.push([row[1], label, received[0], ...sums].join(' '))
+      const facts = lease ? leaseFacts(suffix) : debtorOnly ? ['채무자', '계약인수'] : sums
+      if (debt && suffix.includes('공동담보')) facts.push('공동담보')
+      output.push([id, label, received[0], ...facts].join(' '))
     }
     if (!output.length || output.length > 100) invalid()
+    // 백엔드가 PDF 텍스트를 검사하는 방식대로 줄 사이 공백까지 제거한 결과도 대조한다.
+    if (
+      residentId.test(
+        output
+          .join('')
+          .normalize('NFKC')
+          .replace(/[\s\p{Z}\p{Cf}]/gu, ''),
+      )
+    )
+      invalid()
     return output
   })
   if (seen.size !== 3 || filled.size + empty.size !== 3) invalid()
+  if (viewed) {
+    if (result[0]!.length >= 100) invalid()
+    result[0]!.unshift('열람일 ' + viewed)
+  }
   return result
 }

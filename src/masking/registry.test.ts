@@ -26,6 +26,17 @@ it('keeps only registry evidence and never copies free text or private fields', 
     ['1 근저당권설정 2024년3월2일 채권최고액금120,000,000원'],
   ])
 })
+it('keeps the viewing date and joint collateral flag without copying time or address', () => {
+  const source = page + '\n' + mortgage + ' 공동담보 가상주소\n열람일시: 2026년12월1일 13시05분23초'
+  const lines = registryPreview([source])[0]!
+  expect(lines[0]).toBe('열람일 2026년12월1일')
+  expect(lines.at(-1)).toBe('1 근저당권설정 2024년3월2일 채권최고액금120,000,000원 공동담보')
+  expect(lines.join('')).not.toMatch(/가상주소|13시|05분|23초/)
+  expect(() => registryPreview([source + '\n열람일 2026년12월2일'])).toThrow()
+  expect(() => registryPreview([source + '\n열람일 2026년2월30일'])).toThrow()
+  expect(() => registryPreview([source + ' 소유자 OTHER'])).toThrow()
+})
+
 it('preserves explicit empty records and supported cancellation rows', () => {
   expect(registryPreview([page + '\n기록사항 없음'])[0]?.at(-1)).toBe('기록사항없음')
   const row = '2 1번근저당권설정등기말소 2024년4월1일'
@@ -144,4 +155,103 @@ it('does not resolve a reference against another section', () => {
   expect(() => registryPreview([page, '2 1번소유권이전등기말소 2025년1월1일'])).toThrow(
     'unsupported registry',
   )
+})
+
+const leased = '2 주택임차권 2025년2월1일'
+const rental = '1-1 민간임대주택등기 2020년1월1일'
+const debtor = '1-2 1번근저당권변경 2025년1월1일'
+const note = '2-1 2번 등기는 건물만에 관한 것임 2025년2월3일 부기'
+
+it('keeps private rental, debtor-only change, lease and building note without personal details', () => {
+  const owner = page.replace('[을구]', rental + ' 임대사업자 SAMPLE\n[을구]')
+  const records = [
+    mortgage,
+    '1-1 1번근저당권변경 2024년5월1일 채권최고액 금80,000,000원',
+    debtor + ' 채무자 TESTMASK',
+    '제123호 계약인수',
+    leased + ' 2025년1월2일',
+    '임차보증금 금70,000,000원 임차권자 TESTLEASE 주소 가상로 정보',
+    note.replace('2025년', '\n열람20용25년'),
+  ]
+  const result = registryPreview([owner, records.join('\n')])
+  expect(result[0]?.at(-2)).toBe(rental)
+  expect(result[1]).toEqual([
+    '1 근저당권설정 2024년3월2일 채권최고액금120,000,000원',
+    '1-1 1번근저당권변경 2024년5월1일 채권최고액금80,000,000원',
+    debtor + ' 채무자 계약인수',
+    leased + ' 임차보증금금70,000,000원',
+    '2-1 2번등기는건물만에관한것임 2025년2월3일 부기',
+  ])
+  expect(result.flat().join('')).not.toMatch(/제123호|TEST|SAMPLE|OTHER|가상로|열람/)
+})
+
+it.each(['임차보증금', '임대차보증금', '보증금'])(
+  'preserves only %s and the receipt date',
+  (label) => {
+    const row = leased + ' 2024년1월1일 ' + label + ' 금 70,000,000원 증액 금500,000원'
+    const cancel = '3 2번주택임차권등기말소 2025년3월1일'
+    expect(registryPreview([page, row + '\n' + cancel])[1]).toEqual([
+      leased + ' 임차보증금금70,000,000원',
+      cancel,
+    ])
+  },
+)
+
+it('retains an explicitly identified unpaid balance from the deposit', () => {
+  const row = leased + ' 임차보증금 금100원 (임차보증금 금1,000원 중 반환되지 아니한 금액)'
+  expect(registryPreview([page, row])[1]).toEqual([leased + ' 임차보증금금100원'])
+})
+
+it.each([
+  '',
+  '보증금 미확인',
+  '보증금 금0원',
+  '임차보증금 금100,00원',
+  '보증금 금100원 보증금 금200원',
+  '보증금 금100원 (보증금 금50원 중 반환되지 아니한 금액)',
+])('keeps a lease with ambiguous or missing deposit as unpriced (%#)', (details) => {
+  expect(registryPreview([page, leased + ' ' + details])[1]).toEqual([leased])
+})
+
+it.each([
+  '채무자 TESTMASK',
+  '계약인수',
+  '계약인수 채무자 채권최고액 금***원',
+  '계약인수 채무자 최고액미상',
+  '계약인수 채무자 증액 금100원',
+  '계약인수 채무자 2번',
+  '계약인수 채무자 등기말소',
+])('does not treat incomplete or ambiguous mortgage changes as debtor-only (%#)', (details) => {
+  expect(() => registryPreview([page, mortgage, debtor + ' ' + details])).toThrow(
+    'unsupported registry',
+  )
+})
+
+it.each([
+  '2 1번근저당권변경 2025년1월1일 계약인수 채무자',
+  '2-1 1번근저당권변경 2025년1월1일 계약인수 채무자',
+  '1-1 9번근저당권변경 2025년1월1일 계약인수 채무자',
+  '2 민간임대주택등기 2025년1월1일',
+  note,
+  note.replace('2번', '1번'),
+  leased + '\n' + note.replace('2월3일', '2월30일'),
+  leased + '\n' + note + '말소',
+  leased + '\n3 2번주택임차권등기말소 2025년3월1일\n' + note,
+])('rejects an unknown, cancelled or mismatched target and wrong section (%#)', (row) => {
+  expect(() => registryPreview([page, mortgage, row])).toThrow('unsupported registry')
+})
+
+it('uses the backend identifier guard for all retained numeric fields', () => {
+  const syntheticId = '000101' + '0'.repeat(7)
+  expect(() => registryPreview([page, leased + ' 보증금 금' + syntheticId + '원'])).toThrow(
+    'unsupported registry',
+  )
+  expect(() => registryPreview([page, mortgage.replace('120,000,000', syntheticId)])).toThrow(
+    'unsupported registry',
+  )
+  const lease = leased + ' 임차보증금 금200원 임차권자 TESTLEASE ' + syntheticId
+  expect(registryPreview([page, lease + '\n' + note])[1]).toEqual([
+    leased + ' 임차보증금금200원',
+    '2-1 2번등기는건물만에관한것임 2025년2월3일 부기',
+  ])
 })
