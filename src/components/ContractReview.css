@@ -43,8 +43,15 @@
   border-radius: var(--radius-s);
 }
 .review__notice {
+  flex: none;
   padding: var(--space-3) var(--space-5);
   color: var(--color-grey-700);
+  word-break: keep-all;
+}
+.review__notice strong {
+  display: block;
+  color: var(--color-grey-900);
+  margin-bottom: var(--space-1);
 }
 .review__loading {
   margin: auto;

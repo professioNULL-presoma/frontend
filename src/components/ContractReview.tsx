@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import {
   buildDocument,
   encodePage,
@@ -279,6 +279,7 @@ function Preview({
   previous: () => void
 }) {
   const [canvas, setCanvas] = useState<HTMLCanvasElement>()
+  const noticeId = useId()
   const [zoom, setZoom] = useState(1)
   const viewport = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -315,7 +316,12 @@ function Preview({
               이전 쪽
             </Button>
           )}
-          <Button size="xl" disabled={!canvas} onClick={next}>
+          <Button
+            size="xl"
+            aria-describedby={canvas ? noticeId : undefined}
+            disabled={!canvas}
+            onClick={next}
+          >
             {index + 1 === count ? '가린 파일 올리기' : '다음 쪽 보기'}
           </Button>
         </div>
@@ -333,6 +339,7 @@ function Preview({
             className="review__copy review__viewport"
             role="region"
             aria-label="전송할 사본"
+            aria-describedby={noticeId}
             // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- 포커스를 받아야 키보드로 긴 사본을 스크롤할 수 있다.
             tabIndex={0}
             ref={viewport}
@@ -344,8 +351,9 @@ function Preview({
               }}
             />
           </div>
-          <p className="review__notice t-body-3">
-            이 사본만 전송해요. 개인정보가 남아 있다면 가린 곳을 수정해 주세요.
+          <p id={noticeId} className="review__notice t-body-2">
+            <strong className="t-title-2">서명과 도장은 꼭 직접 확인해 주세요</strong>
+            <span>이 사본만 전송해요. 개인정보가 보이면 ‘가린 곳 수정’에서 가려 주세요.</span>
           </p>
         </div>
       ) : (

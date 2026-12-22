@@ -358,8 +358,8 @@ export function PhotoMask({ canvas, regions, onChange, onDrawing, disabled, warn
         <p role="status" className="photo-mask__notice t-body-3">
           {warning ??
             (regions.length
-              ? '이름·연락처·서명 등 빠진 곳을 직접 가려 주세요.'
-              : '자동으로 가린 곳이 없어요. 이름·번호·서명을 직접 확인해 주세요.')}
+              ? '이름·연락처·서명·도장 등 빠진 곳을 직접 가려 주세요.'
+              : '자동으로 가린 곳이 없어요. 이름·번호·서명·도장을 직접 확인해 주세요.')}
         </p>
         {!!regions.length && (
           <div className="photo-mask__list">

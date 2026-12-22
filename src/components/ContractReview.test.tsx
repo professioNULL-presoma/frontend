@@ -23,6 +23,7 @@ vi.mock('../masking/ocr', () => ({ createScanner: vi.fn() }))
 const button = (name: string) => screen.getByRole('button', { name })
 const checkbox = () => screen.findByRole('checkbox')
 const preview = () => screen.findByRole('region', { name: '전송할 사본' })
+const notice = /서명과 도장은 꼭 직접 확인해 주세요.*가린 곳 수정/
 const canvas = () => document.createElement('canvas')
 const detected: Detection = {
   regions: [{ kind: 'phone', x: 0.1, y: 0.2, width: 0.3, height: 0.1 }],
@@ -105,6 +106,8 @@ it('requires each page to be approved, then previews the generated file before r
   expect(buildDocument).not.toHaveBeenCalled()
   await confirm()
   expect(await preview()).toContainElement(first)
+  expect(await preview()).toHaveAccessibleDescription(notice)
+  expect(button('다음 쪽 보기')).toHaveAccessibleDescription(notice)
   expect(buildDocument).toHaveBeenCalledWith(images, true)
   expect(vi.mocked(renderPreview).mock.calls[0]![0]).toBe(copy)
   expect(renderPreview).toHaveBeenCalledWith(copy, 0)
@@ -112,8 +115,11 @@ it('requires each page to be approved, then previews the generated file before r
   await user.click(button('다음 쪽 보기'))
   expect(renderPreview).toHaveBeenLastCalledWith(copy, 1)
   expect(button('가린 파일 올리기')).toBeDisabled()
+  expect(button('가린 파일 올리기')).not.toHaveAttribute('aria-describedby')
   await act(async () => resolveLast(second))
   expect(await preview()).toContainElement(second)
+  expect(await preview()).toHaveAccessibleDescription(notice)
+  expect(button('가린 파일 올리기')).toHaveAccessibleDescription(notice)
   expect(finish).not.toHaveBeenCalled()
   await user.click(button('가린 파일 올리기'))
   expect(finish).toHaveBeenCalledTimes(1)
@@ -134,7 +140,7 @@ it('restores the editable draft from preview and replaces the previous copy afte
   button('가릴 영역 시작점 선택').focus()
   await user.keyboard('{Enter}{ArrowRight}{ArrowDown}{Enter}')
   await confirm()
-  await preview()
+  expect(await preview()).toHaveAccessibleDescription(notice)
   expect(encodePage).toHaveBeenLastCalledWith(
     expect.any(HTMLCanvasElement),
     [...detected.regions, expect.objectContaining({ kind: 'manual' })],
