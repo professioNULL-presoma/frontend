@@ -230,6 +230,21 @@ export function detectRegions(lines: Token[][]): Region[] {
     const cells = spans(line)
     let shared = sharedField(cells)
     for (const [i, { text, boxes }] of cells.entries()) {
+      // '확인 표시' 옆의 검은 손글씨는 OCR이 짧은 숫자나 영문으로 읽기도 한다.
+      // 같은 줄의 별도 칸에서 문자 수에 비해 획이 넓은 경우만 서명 후보로 제안한다.
+      const previous = cells[i - 1]
+      if (previous && /^확인표시[:;]?$/.test(previous.text) && /^[A-Za-z0-9]{1,4}$/.test(text)) {
+        const label = previous.boxes.at(-1)!
+        const first = boxes[0]!
+        const last = boxes.at(-1)!
+        const h = Math.max(first.height, label.height)
+        const gap = first.x - label.x - label.width
+        const width = last.x + last.width - first.x
+        if (gap <= 0.32 && Math.abs(first.y - label.y) <= h && width > 1.6 * h * text.length) {
+          row.push(cover(boxes, 'signature'))
+          continue
+        }
+      }
       if (i > 0 && shared) {
         if (row.length === i && row[0]?.kind === shared && fitsField(text, shared)) {
           row.push(cover(boxes, shared))

@@ -206,6 +206,28 @@ it('leaves empty signature fields, unrelated sentences and distant columns visib
   expect(detectRegions([[token('서명;', 0.08, 0.06), token('가상인', 0.75, 0.09)]])).toEqual([])
 })
 
+it('finds a wide handwritten mark in a separate confirmation cell, preserving nearby amounts', () => {
+  const label = token('확인 표시', 0.08, 0.08)
+  const mark = token('72', 0.29, 0.12)
+  const masks = detectRegions([[label, mark, token('월세 390,000원', 0.6, 0.22)]])
+  expect(masks).toHaveLength(1)
+  expect(masks[0]!.kind).toBe('signature')
+  expect(masks[0]!.x).toBeGreaterThan(0.16)
+  expect(masks[0]!.x).toBeLessThanOrEqual(0.29)
+  expect(masks[0]!.x + masks[0]!.width).toBeGreaterThanOrEqual(0.41)
+  expect(masks[0]!.x + masks[0]!.width).toBeLessThan(0.6)
+  for (const value of [
+    token('72', 0.29, 0.029),
+    token('대상', 0.29, 0.12),
+    token('30만원', 0.29, 0.12),
+    token('72', 0.78, 0.12),
+    token('72', 0.29, 0.12, 0.2),
+  ]) {
+    expect(detectRegions([[label, value]])).toEqual([])
+  }
+  expect(kinds('확인 표시를 해 주세요')).toEqual([])
+})
+
 it('keeps signature labels visible and masks the actual pen strokes recognized as characters', () => {
   const regions = detectRegions([
     [token('임대인 서명', 0.09, 0.09), token('ob—', 0.3, 0.08), token('날인', 0.6, 0.06)],
