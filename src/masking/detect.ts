@@ -6,7 +6,8 @@ export type Token = { text: string; box: Box }
 
 // 항목명과 값 사이가 넓으면 첫 값까지만 연결한다. 다른 열의 숫자를 이어 붙이지 않는다.
 const emptyField =
-  /(?:성명(?:\(상호\))?|이름|예금주명?|대표자명?|주소|거주지|계좌(?:번호)?|통장번호|서명(?:또는(?:날인|인))?|날인|주민(?:등록)?번호|외국인등록번호|전화(?:번호)?|연락처|휴대(?:폰|전화))[:|·]?$|(?:임대인|임차인|소유자|대리인|채무자)[:|]$/
+  /(?:성명(?:\(상호\))?|이름|예금주명?|대표자명?|주소|거주지|계좌(?:번호)?|통장번호|서명(?:또는(?:날인|인))?|날인|주민(?:등록)?번호|외국인등록번호|전화(?:번호)?|연락처|휴대(?:폰|전화))[:;|·]?$|(?:임대인|임차인|소유자|대리인|채무자)[:;|]$/
+const misreadLabel = /^(?:성병|서병|주초)[:;]?$/
 
 function spans(line: Token[]) {
   const result: { text: string; boxes: Box[] }[] = []
@@ -18,10 +19,10 @@ function spans(line: Token[]) {
     const tail = result.at(-1)
     const previous = tail?.boxes.at(-1)
     const gap = previous ? x - previous.x - previous.width : 0
+    const separate = previous && gap > Math.min(0.08, 4 * Math.max(previous.height, height))
     if (
-      !previous ||
-      (gap > Math.min(0.08, 4 * Math.max(previous.height, height)) &&
-        !(gap <= 0.32 && emptyField.test(tail!.text)))
+      !tail ||
+      (separate && (gap > 0.32 || (!emptyField.test(tail.text) && !misreadLabel.test(tail.text))))
     ) {
       result.push({ text: '', boxes: [] })
     }
@@ -40,6 +41,7 @@ function spans(line: Token[]) {
       left += w
     }
   }
+  for (const cell of result) cell.text = restoreLabel(cell.text, cell.boxes)
   return result
 }
 
@@ -102,6 +104,21 @@ function* numberMatches(digits: string, boxes: Box[], start: number) {
   }
 }
 
+// 스캔에서 잘못 읽은 두 글자 항목명은 구분자와 별도 값 칸이 모두 있을 때만 보정한다.
+// 글자 수를 유지해 가릴 위치가 바뀌지 않게 한다.
+function restoreLabel(text: string, boxes: Box[]) {
+  const label = text.slice(0, 3)
+  if (label.length !== 3 || !misreadLabel.test(label)) return text
+  const separator = boxes[2]!
+  const first = boxes[3]
+  if (!first || first.x - separator.x - separator.width < 2 * first.height) return text
+  const value = text.slice(3)
+  if (label.startsWith('주초')) {
+    return fitsField(value, 'address') ? '주소' + text.slice(2) : text
+  }
+  return fitsField(value, 'name') ? text[0] + '명' + text.slice(2) : text
+}
+
 function detect(text: string, boxes: Box[], regions: Region[]) {
   function add(kind: Region['kind'], start: number, end: number) {
     if (start >= end) return
@@ -114,7 +131,8 @@ function detect(text: string, boxes: Box[], regions: Region[]) {
     const label = field[0]
     const end = fields[i + 1]?.index ?? text.length
     let start = field.index + label.length
-    while (start < end && /[:|·)]/.test(text[start]!)) start++
+    // 스캔본에서는 항목명 뒤의 콜론을 세미콜론으로 읽을 수 있다.
+    while (start < end && /[:;|·)]/.test(text[start]!)) start++
     const value = text.slice(start, end)
     const digits = numbers(value)
     if (/계좌|통장번호/.test(label)) {
@@ -174,9 +192,10 @@ function detect(text: string, boxes: Box[], regions: Region[]) {
     }
     // 빈 서명란의 글자는 가리지 않는다. 손글씨·도장은 별도로 잉크 영역을 찾는다.
     if (/서명|날인|\(인\)/.test(label) && personal && !heading.test(personal)) {
-      const explicit = text[start - 1] === ':'
+      const explicit = text[start - 1] === ':' || text[start - 1] === ';'
       if (
         personal.length <= (explicit ? 20 : 5) &&
+        !/^\d[\d,.]*[천만억]?원/.test(personal) &&
         /[가-힣A-Za-z0-9]/.test(personal) &&
         (explicit || !/^(?:한다|하는|하여|하고|을|후|해|또는)/.test(personal))
       )
@@ -190,7 +209,7 @@ function detect(text: string, boxes: Box[], regions: Region[]) {
 function sharedField(cells: ReturnType<typeof spans>): 'name' | 'address' | undefined {
   const first = cells[0]
   if (!first || cells.length < 2) return
-  const match = /^(성명|이름|주소|거주지)[:|·]?/.exec(first.text)
+  const match = /^(성명|이름|주소|거주지)[:;|·]?/.exec(first.text)
   if (!match) return
   const labelEnd = first.boxes[match[0].length - 1]!
   const value = first.boxes[match[0].length]

@@ -101,6 +101,12 @@ it.each([
   ['계좌번호', '：', 0.22, '000-0000-0000', 'account'],
   ['계좌번호', ':', 0.22, 'O0O–00OO-0O00', 'account'],
   ['서명', '：', 0.2, '가상인', 'signature'],
+  ['서명', ';', 0.2, '가상인', 'signature'],
+  ['주소', '；', 0.2, '예시시 가상로 77', 'address'],
+  ['성병', ':', 0.2, '김가상', 'name'],
+  ['서병', '；', 0.2, '김가상', 'signature'],
+  ['주초', ':', 0.2, '예시시 가상로 77', 'address'],
+  ['서명', ';', 0.2, '가상인ABC', 'signature'],
   ['서명', ':', 0.2, '한가상', 'signature'],
   ['주민등록번호', ':', 0.24, 'O0O1O1-0', 'id'],
   ['연락처', ':', 0.2, 'OIO-0000-OO00', 'phone'],
@@ -169,6 +175,35 @@ it('does not treat unrelated fields or a property address as another party', () 
     ],
   ])
   expect(regions.map((r) => r.kind)).toEqual(['name', 'name'])
+})
+
+it('masks the printed signer when the separator is misread, without covering other cells', () => {
+  const regions = detectRegions([
+    [
+      token('서명', 0.08, 0.055),
+      token(';', 0.16, 0.005),
+      token('가인', 0.386, 0.09),
+      token('보증금', 0.56, 0.08),
+      token('500만원', 0.7, 0.1),
+    ],
+  ])
+  expect(regions).toHaveLength(1)
+  const [signer] = regions
+  expect(signer!.kind).toBe('signature')
+  expect(signer!.x).toBeGreaterThan(0.165)
+  expect(signer!.x).toBeLessThanOrEqual(0.386)
+  expect(signer!.x + signer!.width).toBeGreaterThanOrEqual(0.476)
+  expect(signer!.x + signer!.width).toBeLessThan(0.56)
+})
+
+it('leaves empty signature fields, unrelated sentences and distant columns visible', () => {
+  expect(kinds('서명 ; 보증금 500만원')).toEqual([])
+  expect(detectRegions([[token('서명;', 0.08, 0.06), token('500만원', 0.39, 0.09)]])).toEqual([])
+  expect(kinds('성병: 예방교육')).toEqual([])
+  expect(detectRegions([[token('주초:', 0.08, 0.06), token('월요일 12일', 0.39, 0.09)]])).toEqual(
+    [],
+  )
+  expect(detectRegions([[token('서명;', 0.08, 0.06), token('가상인', 0.75, 0.09)]])).toEqual([])
 })
 
 it('keeps signature labels visible and masks the actual pen strokes recognized as characters', () => {
