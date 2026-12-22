@@ -98,6 +98,7 @@ export function DocumentZoom({
 
 export function PhotoMask({ canvas, regions, onChange, onDrawing, disabled, warning }: Props) {
   const helpId = useId()
+  const page = useRef<HTMLButtonElement>(null)
   const source = useRef<HTMLSpanElement>(null)
   const viewport = useRef<HTMLDivElement>(null)
   const pointer = useRef<HTMLSpanElement>(null)
@@ -175,13 +176,20 @@ export function PhotoMask({ canvas, regions, onChange, onDrawing, disabled, warn
 
   function cancelOnEscape(e: React.KeyboardEvent) {
     if (e.key === 'Escape' && (start || active)) {
+      // 선택 취소 버튼으로 이동한 뒤에도 시트를 닫기 전에 선택만 해제한다.
       e.stopPropagation()
       cancel()
+      page.current?.focus({ preventScroll: true })
     }
   }
 
   return (
-    <div className="photo-mask" role="group" aria-label="개인정보 편집">
+    <div
+      className="photo-mask"
+      role="group"
+      aria-label="개인정보 편집"
+      onKeyDownCapture={cancelOnEscape}
+    >
       <div className="photo-mask__tools">
         <DocumentZoom viewport={viewport} zoom={zoom} onZoom={setZoom} disabled={disabled} />
         <select
@@ -190,7 +198,6 @@ export function PhotoMask({ canvas, regions, onChange, onDrawing, disabled, warn
           value={active ? selected : -1}
           disabled={disabled || !!start || !regions.length}
           onChange={(e) => select(Number(e.target.value))}
-          onKeyDown={cancelOnEscape}
         >
           <option value={-1}>가린 곳 {regions.length}개</option>
           {regions.map((region, i) => (
@@ -222,6 +229,7 @@ export function PhotoMask({ canvas, regions, onChange, onDrawing, disabled, warn
         aria-label="계약서 편집"
       >
         <button
+          ref={page}
           type="button"
           className="photo-mask__page"
           style={{ width: percent(zoom) }}
@@ -262,7 +270,6 @@ export function PhotoMask({ canvas, regions, onChange, onDrawing, disabled, warn
           }}
           onPointerLeave={() => setHover(undefined)}
           onKeyDown={(e) => {
-            cancelOnEscape(e)
             if (!e.key.startsWith('Arrow')) return
             e.preventDefault()
             const { x, y } = cursor ?? start ?? { x: 0.5, y: 0.5 }
@@ -372,7 +379,6 @@ export function PhotoMask({ canvas, regions, onChange, onDrawing, disabled, warn
                 aria-pressed={selected === i}
                 disabled={disabled || !!start}
                 onClick={() => select(i)}
-                onKeyDown={cancelOnEscape}
               >
                 <span className="tabular t-label-s">{i + 1}</span>
                 <span className="t-label-m">{labels[region.kind]}</span>

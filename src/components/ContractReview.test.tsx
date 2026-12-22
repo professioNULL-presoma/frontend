@@ -85,6 +85,28 @@ it('invalidates page approval while drawing, on a completed edit, on removal and
   expect(finish).not.toHaveBeenCalled()
 })
 
+it('cancels only the pending corner on Escape after Tab and closes the sheet on the next Escape', async () => {
+  const { user, open, finish } = setup()
+  open()
+  const check = await checkbox()
+  const area = button('가릴 영역 시작점 선택')
+  area.focus()
+  await user.keyboard('{Enter}{ArrowRight}{ArrowDown}{Enter}')
+  await user.keyboard('{ArrowLeft}{Enter}{Tab}')
+  expect(button('선택 취소')).toHaveFocus()
+  expect(check).toBeDisabled()
+  await user.keyboard('{Escape}')
+  expect(finish).not.toHaveBeenCalled()
+  expect(area).toHaveFocus()
+  expect(check).toBeEnabled()
+  expect(check).not.toBeChecked()
+  expect(button('2번 직접 가린 곳 위치 보기')).toBeInTheDocument()
+  expect(button('전송 전 미리보기')).toBeDisabled()
+  await user.keyboard('{Escape}')
+  expect(finish.mock.calls).toEqual([[null]])
+  expect(encodePage).not.toHaveBeenCalled()
+})
+
 it('requires each page to be approved, then previews the generated file before returning that exact copy', async () => {
   const { user, open, confirm, copy, finish } = setup(2)
   const images = [new Blob(['A']), new Blob(['B'])]

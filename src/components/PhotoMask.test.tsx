@@ -90,6 +90,18 @@ it('navigates the desktop list without changing masks, cancels selection and und
   expect(button('2번 이름 위치 보기')).toBeEnabled()
 })
 
+it('keeps the selected mask when Escape is pressed on a selection action', async () => {
+  const user = userEvent.setup()
+  const { area, onChange } = setup()
+  const item = button('1번 전화번호 위치 보기')
+  await user.click(item)
+  button('가리기 해제').focus()
+  await user.keyboard('{Escape}')
+  expect(item).toHaveAttribute('aria-pressed', 'false')
+  expect(area).toHaveFocus()
+  expect(onChange).not.toHaveBeenCalled()
+})
+
 it('normalizes opposite corners after zoom and scroll, keeping the automatic regions', async () => {
   const user = userEvent.setup()
   const { area, onChange, onDrawing } = setup()
