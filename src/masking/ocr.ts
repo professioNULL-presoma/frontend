@@ -1,5 +1,5 @@
 import { createWorker, OEM, PSM, type Block, type Worker as OcrWorker } from 'tesseract.js'
-import { detectRegions, type Region, type Token } from './detect'
+import { detectRegions, signatureCells, type Region, type Token } from './detect'
 import { inkRegions } from './ink'
 
 // PDF 텍스트 조각은 화면에서 같은 줄에 놓인 것끼리 묶는다.
@@ -87,7 +87,8 @@ export function createScanner() {
     tokens: Token[],
     progress: (percent: number) => void,
   ): Promise<Detection> {
-    const local = combine(detectRegions(pdfLines(tokens)), inkRegions(canvas))
+    const ink = inkRegions(canvas)
+    const local = combine(detectRegions(pdfLines(tokens)), ink)
     report = progress
     let timer: ReturnType<typeof setTimeout> | undefined
     const stop = new Promise<never>((_, reject) => {
@@ -130,7 +131,8 @@ export function createScanner() {
       }
       const { data } = await Promise.race([worker.recognize(canvas, {}, { blocks: true }), stop])
       const lines = linesFromBlocks(data.blocks ?? [], canvas.width, canvas.height)
-      const regions = combine(detectRegions(lines), local)
+      const detected = combine(detectRegions(lines), local)
+      const regions = combine(detected, signatureCells(ink, detected, [...tokens, ...lines.flat()]))
       regions.sort((a, b) => a.y - b.y || a.x - b.x)
       const warning =
         !lines.length || data.confidence < 55

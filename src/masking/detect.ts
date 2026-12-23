@@ -258,3 +258,41 @@ export function detectRegions(lines: Token[][]): Region[] {
   }
   return regions
 }
+
+// 서명란의 항목명이나 인쇄된 이름이 OCR에서 빠져도, 바로 위 개인정보 두 칸과
+// 같은 열·줄 간격에 펜 자국이 있으면 자국 왼쪽의 이름 칸을 별도로 가린다.
+export function signatureCells(ink: Region[], regions: Region[], tokens: Token[]): Region[] {
+  const center = (r: Box) => r.y + r.height / 2
+  const fields = regions
+    .filter((r) => ['name', 'id', 'phone', 'address', 'account'].includes(r.kind))
+    .sort((a, b) => center(b) - center(a))
+  const cells: Region[] = []
+  for (const pen of ink) {
+    if (pen.kind !== 'signature') continue
+    const above = fields.filter(
+      (r) => r.y + r.height < pen.y && pen.x - r.x >= 0.04 && pen.x - r.x <= 0.25,
+    )
+    const last = above[0]
+    if (!last) continue
+    const prev = above.find((r) => Math.abs(r.x - last.x) < 0.015 && r.y + r.height < last.y)
+    if (!prev) continue
+    const gap = center(last) - center(prev)
+    const row = center(last) + gap
+    if (gap > 0.15 || Math.abs(center(pen) - row) > gap * 0.4) continue
+    const x = Math.max(0, Math.min(last.x, prev.x) - 0.01)
+    const y = Math.max(last.y + last.height, row - gap * 0.4)
+    const bottom = Math.min(1, row + gap * 0.4)
+    // 금액이나 다른 항목이 있는 칸까지 넓히지 않는다.
+    const text = tokens
+      .filter(
+        ({ box }) =>
+          center(box) > y && center(box) < bottom && box.x < pen.x && box.x + box.width > x,
+      )
+      .map((t) => t.text)
+      .join('')
+      .normalize('NFKC')
+    if (/[0-9₩]|[만억천]원/.test(text) || text.search(labels) !== -1) continue
+    cells.push({ kind: 'signature', x, y, width: pen.x - x, height: bottom - y })
+  }
+  return cells
+}

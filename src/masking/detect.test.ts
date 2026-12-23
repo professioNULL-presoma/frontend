@@ -1,4 +1,4 @@
-import { detectRegions, type Token } from './detect'
+import { detectRegions, signatureCells, type Region, type Token } from './detect'
 
 function token(text: string, x = 0.1, width = 0.35, y = 0.1): Token {
   return { text, box: { x, y, width, height: 0.02 } }
@@ -7,6 +7,32 @@ function token(text: string, x = 0.1, width = 0.35, y = 0.1): Token {
 function kinds(text: string) {
   return detectRegions([[token(text)]]).map((r) => r.kind)
 }
+
+describe('printed signer beside a pen stroke', () => {
+  const pen: Region = { kind: 'signature', x: 0.56, y: 0.77, width: 0.17, height: 0.06 }
+  const fields: Region[] = [
+    { kind: 'phone', x: 0.38, y: 0.58, width: 0.24, height: 0.04 },
+    { kind: 'account', x: 0.385, y: 0.68, width: 0.24, height: 0.04 },
+  ]
+  it('covers the aligned value when OCR misses both the signature label and the name', () => {
+    const [cell] = signatureCells([pen], fields, [])
+    expect(cell?.kind).toBe('signature')
+    expect(cell!.x).toBeLessThan(0.38)
+    expect(cell!.x + cell!.width).toBeCloseTo(pen.x)
+    expect(cell!.y).toBeGreaterThan(0.72)
+    expect(cell!.y).toBeLessThan(0.78)
+    expect(cell!.y + cell!.height).toBeGreaterThan(0.82)
+  })
+  it('does not extend a stamp, a pen on another row, or an unaligned column', () => {
+    expect(signatureCells([{ ...pen, kind: 'seal' }], fields, [])).toEqual([])
+    expect(signatureCells([{ ...pen, y: 0.91 }], fields, [])).toEqual([])
+    expect(signatureCells([pen], [fields[0]!, { ...fields[1]!, x: 0.48 }], [])).toEqual([])
+    expect(signatureCells([pen], [fields[0]!], [])).toEqual([])
+  })
+  it.each(['월세', '450,000원', '５０만원', '오십만원', '특약'])('keeps %s visible', (text) => {
+    expect(signatureCells([pen], fields, [token(text, 0.39, 0.1, 0.79)])).toEqual([])
+  })
+})
 
 it.each([
   '000101-0000000',

@@ -40,9 +40,10 @@ const browser = await chromium
 const fontPath = '@expo-google-fonts/nanum-gothic/400Regular/NanumGothic_400Regular.ttf'
 const fixtureFont = readFileSync(new URL(import.meta.resolve(fontPath)))
 
-async function fixtures(page) {
+async function fixtures(page, omitSignatureLabel = false) {
+  const input = [fixtureFont.toString('base64'), omitSignatureLabel]
   const photo = Buffer.from(
-    await page.evaluate(async (fontData) => {
+    await page.evaluate(async ([fontData, omitLabel]) => {
       // OS의 대체 글꼴에 따라 같은 서명란도 다른 모양으로 스캔되는 것을 막는다.
       const font = new FontFace('MaskingFixture', 'url(data:font/ttf;base64,' + fontData + ')')
       document.fonts.add(await font.load())
@@ -67,7 +68,7 @@ async function fixtures(page) {
         ['서명', '가상인'],
       ]
       fields.forEach(([label, value], i) => {
-        g.fillText(label + '  :', 110, 300 + i * 140)
+        if (!omitLabel || label !== '서명') g.fillText(label + '  :', 110, 300 + i * 140)
         g.fillText(value, 540, 300 + i * 140)
       })
       g.lineWidth = 9
@@ -82,7 +83,7 @@ async function fixtures(page) {
       g.bezierCurveTo(990, 1120, 785, 1370, 1025, 1260)
       g.stroke()
       return sheet.toDataURL('image/jpeg', 0.97).split(',')[1]
-    }, fixtureFont.toString('base64')),
+    }, input),
     'base64',
   )
   const pdf = await PDFDocument.create()
@@ -164,6 +165,7 @@ async function registryFile() {
     '[갑구]',
     '1 소유권이전 2019년5월14일 소유자 김가상',
     '1-1 민간임대주택등기 2020년1월1일 임대사업자 예시인',
+    '2 소유권이전청구권가등기 2025년3월1일 제12345호 가등기권자 가상권리자',
     '[을구]',
     '1 근저당권설정 2024년3월2일 채권최고액 금120,000,000원 채무자 가상인',
     '1-1 1번근저당권변경 2025년1월1일 계약인수 채무자 견본인',
@@ -277,10 +279,11 @@ async function checkRegistry(page, button) {
   const preview = await page.locator('.masking__preview').innerText()
   assert.match(preview, /소유권이전 2019년5월14일/)
   assert.match(preview, /민간임대주택등기/)
+  assert.match(preview, /2 소유권이전청구권가등기 2025년3월1일/)
   assert.match(preview, /채무자 계약인수/)
   assert.match(preview, /임차보증금금70,000,000원/)
   assert.match(preview, /2번등기는건물만에관한것임 2025년2월3일 부기/)
-  assert.doesNotMatch(preview, /김가상|예시인|가상인|견본인/)
+  assert.doesNotMatch(preview, /김가상|예시인|가상인|견본인|제12345호|가상권리자/)
   assert.equal(await button('등기부 사본 만들기').isEnabled(), false)
   await page.locator('.masking__confirm').click()
   await button('등기부 사본 만들기').click()
@@ -371,11 +374,12 @@ async function run(kind, width, height) {
   try {
     await page.goto(origin + '/#/upload')
     const table = kind === 'table' ? await partyTable() : undefined
-    const { photo, pdf } = table ? { pdf: table.file } : await fixtures(page)
-    const count = kind === 'photo' || table ? 1 : 2
+    const isPhoto = kind === 'photo' || kind === 'unlabeled'
+    const { photo, pdf } = table ? { pdf: table.file } : await fixtures(page, kind === 'unlabeled')
+    const count = isPhoto || table ? 1 : 2
     await page
       .getByTestId('file-input')
-      .setInputFiles(kind === 'photo' ? photo : kind === 'multi' ? [photo, photo] : pdf)
+      .setInputFiles(isPhoto ? photo : kind === 'multi' ? [photo, photo] : pdf)
     await page.getByText('모두 동의하기', { exact: true }).click()
     for (let i = 0; i < 2; i++) await button('확인').click()
     await button('분석 시작하기').click()
@@ -500,6 +504,17 @@ async function run(kind, width, height) {
                 ['서명란 이름 오른쪽', 660 / 1400, 1260 / 1580],
               ]
           if (manual) samples.push(['수동 가리기', 0.81, 0.125])
+          // 짙은 글자 획이 한 점만 우연히 덮어도 통과하는 오류를 막는다.
+          const signerCovered =
+            digital ||
+            ctx
+              .getImageData(
+                Math.floor((c.width * 540) / 1400),
+                Math.floor((c.height * 1240) / 1580),
+                Math.ceil((c.width * 134) / 1400),
+                Math.ceil((c.height * 48) / 1580),
+              )
+              .data.every((v, index) => index % 4 === 3 || v < 30)
           const heading = ctx.getImageData(
             Math.round(c.width * 0.12),
             Math.round(c.height * 0.04),
@@ -507,6 +522,7 @@ async function run(kind, width, height) {
             Math.round(c.height * 0.05),
           )
           return {
+            signerCovered,
             hasTitle: !digital || heading.data.some((channel) => channel < 80),
             missed: samples.flatMap(([field, x, y]) => (dark(x, y) ? [] : [field])),
             moneyVisible: !dark(0.51, 253 / 1580) && !dark(0.51, 395 / 1580),
@@ -516,7 +532,7 @@ async function run(kind, width, height) {
       )
       assert.deepEqual(
         stats,
-        { missed: [], moneyVisible: true, hasTitle: true },
+        { missed: [], moneyVisible: true, hasTitle: true, signerCovered: true },
         `${kind} ${i + 1}쪽 검사 실패 ${JSON.stringify(stats)}`,
       )
       keep(kind + '-preview-' + i + '.png', await page.screenshot())
@@ -561,6 +577,8 @@ try {
   await run('registry', 390, 844)
   await run('table', 1360, 940)
   await run('photo', 390, 844)
+  // 항목명이 보이지 않는 경우에도 사진의 서명란 이름을 전송 사본에서 가려야 한다.
+  await run('unlabeled', 390, 844)
   await run('pdf', 1360, 940)
   await run('multi', 390, 844)
 } finally {

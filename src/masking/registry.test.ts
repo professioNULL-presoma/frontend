@@ -135,6 +135,47 @@ it('keeps the exact supplementary rank in a single cancellation', () => {
   expect(registryPreview([page, [mortgage, change, row].join('\n')])[1]?.at(-1)).toBe(row)
 })
 
+const provisional = '2 소유권이전청구권가등기 2025년3월1일'
+const removed = '3 2번소유권이전청구권가등기말소 2025년4월1일'
+
+function withProvisional(extra = '') {
+  return page.replace('[을구]', provisional + extra + '\n[을구]')
+}
+
+it('keeps the provisional claim distinct from a sale without copying personal details', () => {
+  const doc = withProvisional(' 제12345호 가등기권자 김가상 000101-0000000 주소 가상로')
+  const lines = registryPreview([doc, mortgage])[0]!
+  expect(lines.slice(-3)).toEqual(['1 소유권이전 2019년5월14일', provisional, '[을구]'])
+  expect(lines.join('')).not.toMatch(/제12345호|김가상|000101|가상로/)
+})
+
+it.each([removed, '3 2번가등기말소 2025년4월1일'])(
+  'keeps a matched provisional cancellation with its full purpose (%#)',
+  (row) => {
+    const lines = registryPreview([withProvisional('\n' + row), mortgage])[0]!
+    expect(lines.slice(-3)).toEqual([provisional, removed, '[을구]'])
+  },
+)
+
+it.each([
+  '등기',
+  ' 본등기',
+  '\n3 1번가등기말소 2025년4월1일',
+  '\n3 2번소유권이전등기말소 2025년4월1일',
+  '\n' + removed + ' 1번',
+  '\n' + removed + '\n4 2번가등기말소 2025년5월1일',
+])('rejects ambiguous or inconsistent provisional records (%#)', (tail) => {
+  expect(() => registryPreview([withProvisional(tail), mortgage])).toThrow('unsupported registry')
+})
+
+it('rejects a provisional claim in the wrong section or with an unknown purpose', () => {
+  expect(() => registryPreview([page, provisional])).toThrow('unsupported registry')
+  for (const purpose of ['소유권이전담보가등기', '가등기', '소유권이전청구권가등기등기']) {
+    const doc = withProvisional().replace('소유권이전청구권가등기', purpose)
+    expect(() => registryPreview([doc, mortgage])).toThrow('unsupported registry')
+  }
+})
+
 it('does not discard an additional trust cancellation target', () => {
   const trust = '2 신탁 2025년6월10일\n3 2번신탁등기말소 2026년12월20일'
   const doc = page.replace('[을구]', trust + '\n[을구]')

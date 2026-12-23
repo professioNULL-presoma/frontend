@@ -6,7 +6,7 @@ const rank = /[1-9]\d{0,3}(?:-\d{1,3})?/
 const entry = new RegExp('^(' + rank.source + ')\\s+(.+)$')
 const reference = new RegExp('^(' + rank.source + ')번')
 const purpose =
-  /^(민간임대주택등기|소유권(?:이전|보존)|등기명의인표시(?:변경|경정)?|근저당권(?:설정|변경|이전)|가압류|압류|가처분|신탁|(?:강제|임의)?경매개시결정|전세권설정|주택임차권)(?:등기)?(말소)?$/
+  /^(민간임대주택등기|소유권이전청구권가등기|소유권(?:이전|보존)|등기명의인표시(?:변경|경정)?|근저당권(?:설정|변경|이전)|가압류|압류|가처분|신탁|(?:강제|임의)?경매개시결정|전세권설정|주택임차권)(?:등기)?(말소)?$/
 const amount = /채권최고액(?:금)?(?:\d{1,3}(?:,\d{3})+|\d+)원/g
 const buildingNote =
   /^([1-9]\d{0,3})번등기는건물만에관한것임(?:열람(\d{2})용(\d{2})|(\d{4}))(년\d{1,2}월\d{1,2}일)부기$/
@@ -218,13 +218,20 @@ export function registryPreview(pages: string[]): string[][] {
       const prefix = body.slice(0, received.index)
       const ref = reference.exec(prefix)
       const target = ref?.[1]
-      const action = purpose.exec(prefix.slice(ref?.[0].length ?? 0))
+      // 축약된 말소 목적은 아래에서 원래 순위와 전체 목적이 일치할 때만 허용한다.
+      const raw = prefix.slice(ref?.[0].length ?? 0)
+      const canonical = raw === '가등기말소' ? '소유권이전청구권가등기말소' : raw
+      const action = purpose.exec(canonical)
       if (!action) return invalid()
       const name = action[1]!
       const cancelled = Boolean(action[2])
       const suffix = body.slice(received.index + received[0].length)
-      if (name === '민간임대주택등기' && (section !== '갑구' || prefix.endsWith('등기등기')))
+      if (
+        (name === '민간임대주택등기' || name === '소유권이전청구권가등기') &&
+        (section !== '갑구' || prefix.includes('등기등기'))
+      )
         invalid()
+      if (name === '소유권이전청구권가등기' && /본등기|가등기(?!권자)|^등기/.test(suffix)) invalid()
       if ((name.startsWith('근저당권') || name === '주택임차권') && section !== '을구') invalid()
       const sums = suffix.match(amount) ?? []
       const lease = !cancelled && name === '주택임차권'
@@ -259,7 +266,7 @@ export function registryPreview(pages: string[]): string[][] {
         invalid()
       }
       records.set(id, cancelled ? null : name)
-      const label = cancelled ? prefix : (ref?.[0] ?? '') + name
+      const label = (ref?.[0] ?? '') + (cancelled ? canonical : name)
       let facts: string[] = []
       if (lease) facts = leaseFacts(suffix)
       else if (debtorOnly) facts = ['채무자', '계약인수']
