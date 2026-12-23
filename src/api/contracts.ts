@@ -38,7 +38,6 @@ export class ContractError extends Error {
 
 // 계약서 연동은 인증과 별도로 전환한다.
 const useMock = import.meta.env.VITE_USE_MOCK_CONTRACTS !== 'false'
-export const isUploadDemo = import.meta.env.MODE === 'upload-demo'
 
 /**
  * contracts.processing_status. backend V1 마이그레이션의 6종 +
@@ -120,6 +119,9 @@ function validateFiles(files: readonly File[]) {
   if (files.length > 1 && files.some((file) => file.type === 'application/pdf')) {
     throw new ContractError('INVALID_REQUEST', 'PDF 한 건 또는 사진 여러 장을 올려 주세요.')
   }
+  if (files.length > 20) {
+    throw new ContractError('PAGE_LIMIT_EXCEEDED', '사진은 20장까지 올릴 수 있어요.')
+  }
   if (files.some((file) => file.size > MAX_FILE_BYTES)) {
     throw new ContractError('FILE_TOO_LARGE', '파일 한 건당 20MB까지 올릴 수 있어요.')
   }
@@ -143,10 +145,6 @@ export async function prepareContractUpload(
   consentDocumentId: string,
   maskContractFiles?: MaskContractFiles,
 ): Promise<ContractUpload> {
-  if (isUploadDemo) {
-    validateFiles(files)
-    return createPreparedUpload(files, consentDocumentId)
-  }
   if (!maskContractFiles) {
     throw new ContractError('MASKING_UNAVAILABLE', '개인정보 가리기 기능을 준비 중이에요.')
   }
@@ -155,12 +153,19 @@ export async function prepareContractUpload(
   let maskedFiles: readonly File[]
   try {
     maskedFiles = await maskContractFiles(files)
-  } catch {
+  } catch (error) {
+    if (
+      error instanceof ContractError &&
+      ['MASKING_CANCELLED', 'MASKING_RESET'].includes(error.code)
+    )
+      throw error
     throw new ContractError('MASKING_FAILED', '개인정보를 가리지 못했어요. 다시 시도해 주세요.')
   }
   if (
     !Array.isArray(maskedFiles) ||
-    maskedFiles.length !== files.length ||
+    maskedFiles.length !== 1 ||
+    ((files.length > 1 || files[0]?.type === 'application/pdf') &&
+      maskedFiles[0]?.type !== 'application/pdf') ||
     maskedFiles.some((file) => !(file instanceof File) || files.includes(file))
   ) {
     throw new ContractError('MASKING_FAILED', '모든 파일의 개인정보 가리기를 완료해 주세요.')
@@ -196,7 +201,7 @@ function assertPrepared(upload: ContractUpload) {
   }
 }
 
-/** 아직 안 올린 파일을 S3에 올린다. 이미 PUT이 끝난 파일은 재시도할 때 다시 올리지 않는다. */
+/** 아직 안 올린 사본만 S3에 보낸다. */
 async function putFiles(upload: ContractUpload, accessToken: string) {
   const { filesToUpload, consentDocumentId, uploaded } = upload
   // 이미 올린 파일은 같은 계약서 제출을 재시도할 때 다시 올리지 않는다.

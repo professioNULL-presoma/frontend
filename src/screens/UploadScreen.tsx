@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
-import { ContractError, isUploadDemo, type RetakeMode } from '../api/contracts'
+import { ContractError, type RetakeMode } from '../api/contracts'
 import { BottomCTA } from '../components/BottomCTA'
 import { Checkbox } from '../components/Checkbox'
 import { Icon } from '../components/Icon'
@@ -13,12 +13,12 @@ const consentItems = [
   {
     key: 'privacy',
     title: '개인정보 수집·이용 동의 (필수)',
-    sub: '이름·연락처·주소는 암호화해 저장해요',
+    sub: '문서에 있는 이름·주소·연락처를 가려 주세요',
   },
   {
     key: 'image',
     title: '계약서 이미지 처리 동의 (필수)',
-    sub: '주민등록번호는 저장하지 않고, 원본 사진은 분석 후 삭제해요',
+    sub: '주민등록번호를 가리고 전송할 내용을 확인해 주세요',
   },
 ] as const
 type ConsentKey = (typeof consentItems)[number]['key']
@@ -121,6 +121,12 @@ export function UploadScreen({
         consent.image,
       )
     } catch (e) {
+      if (e instanceof ContractError && e.code === 'MASKING_RESET') {
+        previewUrls.current.forEach((url) => URL.revokeObjectURL(url))
+        previewUrls.current.clear()
+        setPages([])
+        return
+      }
       if (
         e instanceof ContractError &&
         ['CONSENT_VERSION_CHANGED', 'CONSENT_REQUIRED', 'INVALID_CONSENT'].includes(e.code)
@@ -156,9 +162,8 @@ export function UploadScreen({
         <div className="upload__headline">
           <h2 className="t-h3">{retake ? '계약서를 다시 찍어주세요' : '계약서를 찍어주세요'}</h2>
           <p className="t-body-2 upload__secondary">
-            {isUploadDemo
-              ? '데모에서는 선택한 파일이 그대로 업로드돼요. 가상 계약서만 선택해 주세요.'
-              : '모든 페이지를 올리면 특약까지 빠짐없이 읽어요.'}
+            사진이나 PDF를 선택하면 이 기기에서 개인정보를 찾아 가려요. 전송 전에 빠진 곳을 직접
+            확인해 주세요.
           </p>
         </div>
 
@@ -296,9 +301,7 @@ export function UploadScreen({
                 />
                 <span className="upload__consent-text">
                   <span className="t-body-2">{c.title}</span>
-                  <span className="t-body-3 upload__muted">
-                    {isUploadDemo && c.key === 'image' ? '가상 계약서 업로드에 동의해요' : c.sub}
-                  </span>
+                  <span className="t-body-3 upload__muted">{c.sub}</span>
                 </span>
               </label>
               <button

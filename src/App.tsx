@@ -19,6 +19,7 @@ import {
   type MaskContractFiles,
   type RetakeMode,
 } from './api/contracts'
+import { MaskingSheet, type MaskRequest } from './components/MaskingSheet'
 import { AppShell } from './components/AppShell'
 import { ServerStatus } from './components/ServerStatus'
 import { AnalysisScreen } from './screens/AnalysisScreen'
@@ -105,6 +106,24 @@ export function App({ maskContractFiles }: Props = {}) {
   const [resuming, setResuming] = useState(() => !loadSession() && !!loadSavedLogin())
   const [loginNotice, setLoginNotice] = useState<string>()
   const [registeredId, setRegisteredId] = useState<string>()
+  const [review, setReview] = useState<MaskRequest>()
+  const reviewFiles: MaskContractFiles = (files) =>
+    new Promise((resolve, reject) => {
+      let settled = false
+      setReview({
+        files,
+        finish: (masked) => {
+          // 닫은 시트의 PDF 생성이 나중에 끝나도 다음 검토를 닫지 않는다.
+          if (settled) return
+          settled = true
+          setReview(undefined)
+          if (masked === 'reset')
+            reject(new ContractError('MASKING_RESET', '파일을 다시 선택해 주세요.'))
+          else if (masked) resolve(masked)
+          else reject(new ContractError('MASKING_CANCELLED', '전송을 취소했어요.'))
+        },
+      })
+    })
   const pendingUpload = useRef<PendingUpload | null>(null)
   const uploadInProgress = useRef(false)
   // 결과 화면(06)과 질문 화면(07)이 같이 쓰는 "고른 AI 질문". 계약서별로, 서버에 저장하지 않는다
@@ -230,7 +249,11 @@ export function App({ maskContractFiles }: Props = {}) {
               upload = previous.upload
             } else {
               pendingUpload.current = null
-              upload = await prepareContractUpload(files, consentDocumentId, maskContractFiles)
+              upload = await prepareContractUpload(
+                files,
+                consentDocumentId,
+                maskContractFiles ?? reviewFiles,
+              )
               pendingUpload.current = { target, selectedFiles: files, upload }
             }
             const { contractId } = retakeId
@@ -345,6 +368,7 @@ export function App({ maskContractFiles }: Props = {}) {
     <>
       {import.meta.env.DEV && <ServerStatus />}
       <AppShell>{resuming ? <p role="status">로그인 상태를 확인하고 있어요.</p> : screen}</AppShell>
+      {review && <MaskingSheet {...review} />}
     </>
   )
 }

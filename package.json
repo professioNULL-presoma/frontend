@@ -14,6 +14,7 @@
     "lint": "eslint .",
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run",
+    "test:masking": "node scripts/check-masking.mjs",
     "check:design": "node scripts/check-design.mjs",
     "check:tokens": "node scripts/gen-tokens.mjs --check",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm run check:design && npm run check:tokens && npm run test"
@@ -23,9 +24,17 @@
     "*.{ts,tsx}": "eslint --fix"
   },
   "dependencies": {
+    "@expo-google-fonts/nanum-gothic": "0.4.0",
     "@noble/hashes": "1.8.0",
+    "@pdf-lib/fontkit": "1.1.1",
+    "@tesseract.js-data/eng": "1.0.0",
+    "@tesseract.js-data/kor": "1.0.0",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "6.5.438",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "tesseract.js": "7.0.0",
+    "tesseract.js-core": "7.0.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
@@ -41,10 +50,12 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "jsdom": "^29.1.1",
     "lint-staged": "^17.6.2",
+    "playwright-core": "1.62.1",
     "prettier": "^3.10.1",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.73.0",
     "vite": "^8.3.8",
+    "vite-plugin-static-copy": "4.1.1",
     "vitest": "^5.1.1"
   }
 }
