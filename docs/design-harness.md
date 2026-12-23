@@ -196,7 +196,7 @@ toss.md `tab-bar`(floating)를 따른다.
 
 08-1(1단계 결과)의 "등기부로 상세 확인하기"에서 시작한다. 1단계 입력값을 그대로 쓰고 등기부만 더한다.
 
-1. 등기부 PDF 고르기 → 개인정보 가리기(마스킹, 예준 #41의 화면을 붙인다) → 가린 곳 확인.
+1. 등기부 PDF 고르기 → 등기 항목 확인 시트(`RegistryReview`, #41)에서 쪽마다 "개인정보가 없는지 확인했어요" → 등기 항목만 담은 새 PDF. 원본은 올리지 않는다. 글자를 선택할 수 없는 스캔본·20쪽 초과·알 수 없는 형식이면 다시 고르게 한다.
 2. 등기부 처리 동의 (`consentDocumentId`, 지금은 `CONTRACT_PROCESSING` 최신본).
 3. `POST /v1/uploads?purpose=registry` → 받은 `uploadUrl`·`fields`로 S3에 직접 올리기 → `POST /v1/checks`에 `uploadId`와 1단계 입력값.
 4. 새 `checkId`로 08-1.
