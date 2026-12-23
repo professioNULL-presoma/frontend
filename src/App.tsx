@@ -19,17 +19,29 @@ import {
   type MaskContractFiles,
   type RetakeMode,
 } from './api/contracts'
+import {
+  CheckError,
+  createCheck,
+  loadCheckInput,
+  saveCheckInput,
+  uploadRegistry,
+  type CheckInput,
+} from './api/checks'
 import { MaskingSheet, type MaskRequest } from './components/MaskingSheet'
 import { AppShell } from './components/AppShell'
 import { ServerStatus } from './components/ServerStatus'
 import { AnalysisScreen } from './screens/AnalysisScreen'
 import { TAB_HASH, type Tab } from './components/TabBar'
+import { CheckResultScreen } from './screens/CheckResultScreen'
+import { ChecklistInputScreen } from './screens/ChecklistInputScreen'
+import { ChecklistTabScreen } from './screens/ChecklistTabScreen'
 import { ComingSoonScreen } from './screens/ComingSoonScreen'
 import { MyPageScreen } from './screens/MyPageScreen'
 import { HistoryScreen } from './screens/HistoryScreen'
 import { LoginScreen } from './screens/LoginScreen'
 import { SignupScreen } from './screens/SignupScreen'
 import { QuestionsScreen } from './screens/QuestionsScreen'
+import { RegistryUploadScreen, type MaskRegistry } from './screens/RegistryUploadScreen'
 import { ResultScreen } from './screens/ResultScreen'
 import { UploadScreen } from './screens/UploadScreen'
 
@@ -43,7 +55,10 @@ type Route =
   | 'analysis'
   | 'questions'
   | 'consult'
-  | 'benefits'
+  | 'checklists'
+  | 'checklist'
+  | 'checkResult'
+  | 'checkRegistry'
   | 'my'
 
 const routes: Record<string, Route> = {
@@ -51,7 +66,10 @@ const routes: Record<string, Route> = {
   '#/signup': 'signup',
   '#/upload': 'upload',
   '#/consult': 'consult',
-  '#/benefits': 'benefits',
+  '#/checklists': 'checklists',
+  // 혜택 탭은 없앴다. 예전 주소로 들어오면 체크리스트 탭으로 보낸다
+  '#/benefits': 'checklists',
+  '#/checklist': 'checklist',
   '#/my': 'my',
 }
 const ANALYSIS_PREFIX = '#/analysis/'
@@ -69,7 +87,19 @@ const ID_ROUTES: [prefix: string, route: Route][] = [
   [FINDINGS_PREFIX, 'findings'],
   [QUESTIONS_PREFIX, 'questions'],
 ]
-const readRoute = (hash: string): Route =>
+/** #/checklist/{checkId} 결과(08-1), #/checklist/{checkId}/registry 등기부로 상세 확인(08-3) */
+const CHECK_PATH = /^#\/checklist\/([^/]+)(\/registry)?$/
+const readCheck = (hash: string) => {
+  const m = CHECK_PATH.exec(hash)
+  return m?.[1] ? { checkId: decodeURIComponent(m[1]), registry: !!m[2] } : null
+}
+const toCheck = (checkId: string) => `#/checklist/${encodeURIComponent(checkId)}`
+const readRoute = (hash: string): Route => {
+  const check = readCheck(hash)
+  if (check) return check.registry ? 'checkRegistry' : 'checkResult'
+  return readBaseRoute(hash)
+}
+const readBaseRoute = (hash: string): Route =>
   ID_ROUTES.find(([prefix]) => hash.startsWith(prefix) && hash.length > prefix.length)?.[1] ??
   routes[hash] ??
   'history'
@@ -91,14 +121,15 @@ const go = (hash: string) => {
 const goToAnalysis = (contractId: string) => go(toAnalysis(contractId))
 const loginRequired = ['TOKEN_EXPIRED', 'INVALID_TOKEN', 'AUTHENTICATION_REQUIRED', 'UNAUTHORIZED']
 type PendingUpload = { target: string; selectedFiles: readonly File[]; upload: ContractUpload }
-type Props = { maskContractFiles?: MaskContractFiles }
+type Props = { maskContractFiles?: MaskContractFiles; maskRegistry?: MaskRegistry }
 
 // 라우터 도입 전 임시 해시 라우팅: #/login 로그인, #/signup 회원가입, #/ 내역(홈), #/upload 계약서 등록,
-// 하단 탭: #/consult 상담(준비 중), #/benefits 청년 주거 혜택(준비 중), #/my 마이페이지,
+// 하단 탭: #/consult 상담(준비 중), #/checklists 체크리스트(08-2), #/my 마이페이지,
+// #/checklist 체크리스트 입력(08), #/checklist/{id} 결과(08-1), #/checklist/{id}/registry 등기부로 상세 확인(08-3),
 // #/retake/{id} 같은 계약서 다시 올리기,
 // #/analysis/{id} 분석 진행·다시 찍기(05·05-1), #/result/{id} 결과(06), #/findings/{id} 전체 항목(06-1), #/questions/{id} 질문(07)
 // 로그인하지 않았으면 어느 주소로 들어와도 로그인 화면을 보여준다.
-export function App({ maskContractFiles }: Props = {}) {
+export function App({ maskContractFiles, maskRegistry }: Props = {}) {
   // 주소 전체를 상태로 둬서 #/analysis/a → #/analysis/b 처럼 같은 화면 안에서 바뀌어도 다시 그린다
   const [hash, setHash] = useState(() => location.hash)
   const route = readRoute(hash)
@@ -130,6 +161,8 @@ export function App({ maskContractFiles }: Props = {}) {
   const [picks, setPicks] = useState<Record<string, string[]>>({})
   const setPicksFor = (contractId: string) => (ids: string[]) =>
     setPicks((p) => ({ ...p, [contractId]: ids }))
+  // 체크리스트 입력 화면(08)에 미리 채울 값 (실패한 확인을 다시 할 때)
+  const [checkDraft, setCheckDraft] = useState<CheckInput | null>(null)
   const retakeModes = useRef<Record<string, RetakeMode>>({})
   // 다시 올리기 화면이 열릴 때 부른다: 같은 계약서로 올라가는지 확인해 두고, 올릴 때 그대로 쓴다
   const checkCurrentRetake = async (): Promise<RetakeMode> => {
@@ -203,6 +236,21 @@ export function App({ maskContractFiles }: Props = {}) {
     go('#/upload')
   }
   const selectTab = (tab: Tab) => go(TAB_HASH[tab])
+
+  /** 체크리스트 API 오류: 401이면 다시 로그인, 아니면 화면이 보여 줄 오류로 던진다 */
+  const checkFailed = (e: unknown): never => {
+    if (e instanceof CheckError && e.code === 'UNAUTHORIZED') {
+      setLoginNotice('로그인이 만료됐어요. 다시 로그인해 주세요.')
+      logout()
+      go('#/login')
+    }
+    throw e instanceof Error ? e : new Error('잠시 후 다시 시도해 주세요.')
+  }
+  const startCheck = async (input: CheckInput, uploadId: string | null, token: string) => {
+    const { checkId } = await createCheck(input, token, uploadId)
+    saveCheckInput(checkId, input)
+    go(toCheck(checkId))
+  }
 
   const onAuthed = (data: LoginData) => {
     setLoginNotice(undefined)
@@ -306,14 +354,63 @@ export function App({ maskContractFiles }: Props = {}) {
         onSelect={selectTab}
         onNew={startNew}
       />
-    ) : route === 'benefits' ? (
-      <ComingSoonScreen
-        active="benefits"
-        icon="gift"
-        heading="청년 주거 혜택은 준비 중이에요"
-        description={'부산 청년 월세 지원 같은 주거 혜택을\n한곳에 모아 보여 드릴게요.'}
-        onSelect={selectTab}
+    ) : route === 'checklists' ? (
+      <ChecklistTabScreen
+        accessToken={session.accessToken}
+        onStart={() => {
+          setCheckDraft(null)
+          go('#/checklist')
+        }}
+        onOpen={(id) => go(toCheck(id))}
         onNew={startNew}
+        onSelectTab={selectTab}
+        onUnauthorized={logout}
+      />
+    ) : route === 'checklist' ? (
+      <ChecklistInputScreen
+        initial={checkDraft}
+        onBack={() => go('#/checklists')}
+        onSubmit={(input) => startCheck(input, null, session.accessToken).catch(checkFailed)}
+      />
+    ) : route === 'checkResult' ? (
+      <CheckResultScreen
+        key={readCheck(hash)?.checkId}
+        checkId={readCheck(hash)?.checkId ?? ''}
+        accessToken={session.accessToken}
+        input={loadCheckInput(readCheck(hash)?.checkId ?? '')}
+        onBack={() => go('#/checklists')}
+        onRegistry={() => go(`${hash}/registry`)}
+        onRetry={() => {
+          setCheckDraft(loadCheckInput(readCheck(hash)?.checkId ?? ''))
+          go('#/checklist')
+        }}
+        onUnauthorized={logout}
+      />
+    ) : route === 'checkRegistry' ? (
+      <RegistryUploadScreen
+        key={readCheck(hash)?.checkId}
+        input={loadCheckInput(readCheck(hash)?.checkId ?? '')}
+        accessToken={session.accessToken}
+        maskRegistry={maskRegistry}
+        onBack={() => go(toCheck(readCheck(hash)?.checkId ?? ''))}
+        onRestart={() => {
+          setCheckDraft(null)
+          go('#/checklist')
+        }}
+        onLoginRequired={() => {
+          logout()
+          go('#/login')
+        }}
+        onSubmit={async (file, consentDocumentId) => {
+          const input = loadCheckInput(readCheck(location.hash)?.checkId ?? '')
+          if (!input) return
+          try {
+            const uploadId = await uploadRegistry(file, consentDocumentId, session.accessToken)
+            await startCheck(input, uploadId, session.accessToken)
+          } catch (e) {
+            checkFailed(e)
+          }
+        }}
       />
     ) : route === 'my' ? (
       <MyPageScreen

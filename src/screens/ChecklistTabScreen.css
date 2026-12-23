@@ -1,0 +1,84 @@
+.cltab {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-height: 0;
+  padding: var(--space-2) var(--space-6) var(--space-6);
+  overflow-y: auto;
+}
+.cltab__muted {
+  color: var(--color-grey-600);
+}
+.cltab__secondary {
+  color: var(--color-grey-700);
+}
+.cltab__start {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-6) var(--space-5);
+  border-radius: var(--radius-2xl);
+  background: var(--color-blue-50);
+}
+.cltab__start h2 {
+  margin: 0;
+}
+.cltab__history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.cltab__history h3 {
+  margin: 0;
+}
+.cltab__list {
+  display: flex;
+  flex-direction: column;
+  margin: 0 calc(var(--space-6) * -1);
+  padding: 0;
+  list-style: none;
+}
+.cltab__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 64px;
+  padding: var(--space-3) var(--space-6);
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cltab__item:focus-visible {
+  outline: 2px solid var(--color-blue-500);
+  outline-offset: -2px;
+}
+.cltab__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.cltab__chevron {
+  flex: none;
+  color: var(--color-grey-400);
+}
+.cltab__skeleton {
+  height: 56px;
+  margin: var(--space-1) var(--space-6);
+  border-radius: var(--radius-m);
+  background: var(--color-grey-100);
+}
+.cltab__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-4) 0;
+}
