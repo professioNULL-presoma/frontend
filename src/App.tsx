@@ -41,7 +41,7 @@ import { HistoryScreen } from './screens/HistoryScreen'
 import { LoginScreen } from './screens/LoginScreen'
 import { SignupScreen } from './screens/SignupScreen'
 import { QuestionsScreen } from './screens/QuestionsScreen'
-import { RegistryUploadScreen, type MaskRegistry } from './screens/RegistryUploadScreen'
+import { RegistryUploadScreen } from './screens/RegistryUploadScreen'
 import { ResultScreen } from './screens/ResultScreen'
 import { UploadScreen } from './screens/UploadScreen'
 
@@ -121,7 +121,7 @@ const go = (hash: string) => {
 const goToAnalysis = (contractId: string) => go(toAnalysis(contractId))
 const loginRequired = ['TOKEN_EXPIRED', 'INVALID_TOKEN', 'AUTHENTICATION_REQUIRED', 'UNAUTHORIZED']
 type PendingUpload = { target: string; selectedFiles: readonly File[]; upload: ContractUpload }
-type Props = { maskContractFiles?: MaskContractFiles; maskRegistry?: MaskRegistry }
+type Props = { maskContractFiles?: MaskContractFiles }
 
 // 라우터 도입 전 임시 해시 라우팅: #/login 로그인, #/signup 회원가입, #/ 내역(홈), #/upload 계약서 등록,
 // 하단 탭: #/consult 상담(준비 중), #/checklists 체크리스트(08-2), #/my 마이페이지,
@@ -129,7 +129,7 @@ type Props = { maskContractFiles?: MaskContractFiles; maskRegistry?: MaskRegistr
 // #/retake/{id} 같은 계약서 다시 올리기,
 // #/analysis/{id} 분석 진행·다시 찍기(05·05-1), #/result/{id} 결과(06), #/findings/{id} 전체 항목(06-1), #/questions/{id} 질문(07)
 // 로그인하지 않았으면 어느 주소로 들어와도 로그인 화면을 보여준다.
-export function App({ maskContractFiles, maskRegistry }: Props = {}) {
+export function App({ maskContractFiles }: Props = {}) {
   // 주소 전체를 상태로 둬서 #/analysis/a → #/analysis/b 처럼 같은 화면 안에서 바뀌어도 다시 그린다
   const [hash, setHash] = useState(() => location.hash)
   const route = readRoute(hash)
@@ -391,7 +391,6 @@ export function App({ maskContractFiles, maskRegistry }: Props = {}) {
         key={readCheck(hash)?.checkId}
         input={loadCheckInput(readCheck(hash)?.checkId ?? '')}
         accessToken={session.accessToken}
-        maskRegistry={maskRegistry}
         onBack={() => go(toCheck(readCheck(hash)?.checkId ?? ''))}
         onRestart={() => {
           setCheckDraft(null)

@@ -104,8 +104,6 @@ export class CheckError extends Error {
 }
 
 const useMock = import.meta.env.VITE_USE_MOCK_CHECKS !== 'false'
-/** 목 응답으로 동작하는지 (화면에서 데모 안내를 띄울 때 쓴다) */
-export const isCheckMock = useMock
 
 /** 3초마다 결과를 다시 물어본다 */
 export const CHECK_POLL_MS = 3000

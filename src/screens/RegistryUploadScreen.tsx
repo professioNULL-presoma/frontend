@@ -1,24 +1,19 @@
 import { useRef, useState, type ChangeEvent } from 'react'
-import { CheckError, MAX_REGISTRY_BYTES, isCheckMock, type CheckInput } from '../api/checks'
+import { CheckError, MAX_REGISTRY_BYTES, type CheckInput } from '../api/checks'
 import { BottomCTA } from '../components/BottomCTA'
 import { Button } from '../components/Button'
 import { Checkbox } from '../components/Checkbox'
 import { Icon } from '../components/Icon'
+import { RegistryReview } from '../components/MaskingSheet'
 import { TermsSheet } from '../components/TermsSheet'
 import { TopBar } from '../components/TopBar'
 import { monthDay, readWon } from '../lib/money'
 import './RegistryUploadScreen.css'
 
-/** 등기부 PDF의 개인정보를 가린다 (예준 #41). 가린 파일과 가린 곳 수를 돌려준다 */
-export type MaskRegistry = (file: File) => Promise<{ file: File; maskedCount: number }>
-
-type Masked = { file: File; maskedCount: number | null }
-
 type Props = {
   /** 1단계 입력값. 없으면(다른 탭에서 연 결과 등) 처음부터 입력해야 한다 */
   input: CheckInput | null
   accessToken: string
-  maskRegistry?: MaskRegistry
   onBack: () => void
   /** 입력 화면으로 (1단계 입력값이 없을 때) */
   onRestart: () => void
@@ -31,15 +26,16 @@ type Props = {
 export function RegistryUploadScreen({
   input,
   accessToken,
-  maskRegistry,
   onBack,
   onRestart,
   onLoginRequired,
   onSubmit,
 }: Props) {
   const fileRef = useRef<HTMLInputElement>(null)
-  const [masked, setMasked] = useState<Masked | null>(null)
-  const [masking, setMasking] = useState(false)
+  /** 이 기기에서 등기 항목만 옮겨 담은 새 PDF. 원본은 올리지 않는다 */
+  const [masked, setMasked] = useState<{ file: File; source: string } | null>(null)
+  /** 항목 확인 시트에서 보고 있는 원본 */
+  const [reviewing, setReviewing] = useState<File | null>(null)
   const [consentId, setConsentId] = useState<string | null>(null)
   const [termsOpen, setTermsOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -60,7 +56,7 @@ export function RegistryUploadScreen({
     )
   }
 
-  const pick = async (e: ChangeEvent<HTMLInputElement>) => {
+  const pick = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
@@ -69,19 +65,8 @@ export function RegistryUploadScreen({
     if (file.type !== 'application/pdf') return setError('PDF 파일만 올릴 수 있어요.')
     if (file.size === 0 || file.size > MAX_REGISTRY_BYTES)
       return setError('20MB 이하 PDF를 올려 주세요.')
-    if (!maskRegistry) {
-      // 마스킹(#41)이 붙기 전에는 데모(목)에서만 그대로 올린다
-      if (isCheckMock) return setMasked({ file, maskedCount: null })
-      return setError('개인정보 가리기 기능을 준비 중이에요.')
-    }
-    setMasking(true)
-    try {
-      setMasked(await maskRegistry(file))
-    } catch {
-      setError('개인정보를 가리지 못했어요. 다시 시도해 주세요.')
-    } finally {
-      setMasking(false)
-    }
+    // 등기 항목 확인 시트(#39 마스킹)에서 쪽마다 확인한 뒤 새 PDF를 만든다
+    setReviewing(file)
   }
 
   const submit = async () => {
@@ -131,12 +116,8 @@ export function RegistryUploadScreen({
                 <Icon name="file" size={20} />
               </span>
               <span className="regup__file-text">
-                <span className="t-title-2">{masked.file.name}</span>
-                <span className="t-body-3 regup__ok">
-                  {masked.maskedCount === null
-                    ? '데모에서는 가리지 않고 올려요. 가상 등기부만 올려 주세요.'
-                    : `개인정보 ${masked.maskedCount}곳을 가렸어요`}
-                </span>
+                <span className="t-title-2">{masked.source}</span>
+                <span className="t-body-3 regup__ok">확인한 등기 항목만 새 PDF로 담았어요</span>
               </span>
               <button
                 type="button"
@@ -151,11 +132,10 @@ export function RegistryUploadScreen({
             <Button
               variant="secondary"
               block
-              disabled={masking || busy}
-              aria-busy={masking}
+              disabled={busy}
               onClick={() => fileRef.current?.click()}
             >
-              {masking ? '개인정보를 가리는 중…' : 'PDF 고르기'}
+              PDF 고르기
             </Button>
           )}
           <input
@@ -163,11 +143,12 @@ export function RegistryUploadScreen({
             type="file"
             accept="application/pdf"
             hidden
-            onChange={(e) => void pick(e)}
+            onChange={pick}
             data-testid="registry-input"
           />
           <p className="t-body-3 regup__muted">
-            이름·주민등록번호는 올리기 전에 가려요. 가린 PDF 한 개만 올라가요.
+            글자를 선택할 수 있는 20쪽 이내의 등기부 PDF를 골라 주세요. 이 기기에서 등기 항목만 새
+            PDF로 옮겨 담고, 이름·주민등록번호가 담긴 원본은 올리지 않아요.
           </p>
         </section>
 
@@ -211,6 +192,22 @@ export function RegistryUploadScreen({
       >
         {busy ? '올리는 중…' : '상세 확인하기'}
       </BottomCTA>
+      {reviewing && (
+        <RegistryReview
+          file={reviewing}
+          onCopy={(copy) => {
+            setMasked({ file: copy, source: reviewing.name })
+            setReviewing(null)
+          }}
+          finish={(result) => {
+            setReviewing(null)
+            if (result === 'reset')
+              setError(
+                '등기 내용을 확인할 수 없어요. 글자를 선택할 수 있는 20쪽 이내의 등기부 PDF로 다시 시도해 주세요.',
+              )
+          }}
+        />
+      )}
       <TermsSheet
         type={termsOpen ? 'CONTRACT_PROCESSING' : null}
         accessToken={accessToken}
