@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import {
   CheckError,
   listChecks,
@@ -23,10 +23,7 @@ type Props = {
   onUnauthorized: () => void
 }
 
-type State =
-  | { kind: 'loading' }
-  | { kind: 'error' }
-  | { kind: 'ready'; items: CheckSummary[]; page: number; hasNext: boolean; more: boolean }
+type History = { items: CheckSummary[]; page: number; hasNext: boolean }
 
 const STATUS: Record<CheckStatus, { tone: Tone; label: string }> = {
   PROCESSING: { tone: 'progress', label: '확인 중' },
@@ -43,56 +40,72 @@ export function ChecklistTabScreen({
   onSelectTab,
   onUnauthorized,
 }: Props) {
-  const [state, setState] = useState<State>({ kind: 'loading' })
-
-  const load = useCallback(
-    async (signal?: { cancelled: boolean }) => {
-      setState({ kind: 'loading' })
-      try {
-        const p = await listChecks(accessToken)
-        if (!signal?.cancelled)
-          setState({ kind: 'ready', items: p.items, page: p.page, hasNext: p.hasNext, more: false })
-      } catch (e) {
-        if (signal?.cancelled) return
-        if (e instanceof CheckError && e.code === 'UNAUTHORIZED') return onUnauthorized()
-        setState({ kind: 'error' })
-      }
-    },
-    [accessToken, onUnauthorized],
-  )
+  const [request, setRequest] = useState({ accessToken, page: 0 })
+  const [response, setResponse] = useState<{
+    accessToken: string
+    request: typeof request
+    history?: History
+    error: boolean
+  }>()
+  const unauthorized = useEffectEvent(onUnauthorized)
+  const current = response?.accessToken === accessToken ? response : undefined
+  const history = current?.history
+  const loading = current?.request !== request
+  const refresh = () => setRequest({ accessToken, page: 0 })
+  const pageNumber = request.accessToken === accessToken ? request.page : 0
 
   useEffect(() => {
-    const signal = { cancelled: false }
-    // 화면에 들어올 때 내역을 불러온다 (외부 데이터 동기화)
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void load(signal)
+    let cancelled = false
+    const load = async () => {
+      try {
+        const page = pageNumber
+          ? await listChecks(accessToken, pageNumber)
+          : await listChecks(accessToken)
+        if (cancelled) return
+        if (
+          !Array.isArray(page.items) ||
+          page.items.some(
+            (row) =>
+              !row?.checkId ||
+              !Object.hasOwn(STATUS, row.status) ||
+              !Number.isFinite(Date.parse(row.createdAt)),
+          )
+        ) {
+          throw new Error('확인 내역의 형식이 올바르지 않아요.')
+        }
+        setResponse((old) => {
+          // 계정이 바뀌면 첫 쪽부터 시작한다. 페이지 경계의 중복 행은 한 번만 보여 준다.
+          const previous = pageNumber && old?.accessToken === accessToken ? old.history : undefined
+          const rows = new Map(previous?.items.map((item) => [item.checkId, item]))
+          for (const item of page.items) rows.set(item.checkId, item)
+          return {
+            accessToken,
+            request,
+            history: { ...page, items: [...rows.values()] },
+            error: false,
+          }
+        })
+      } catch (e) {
+        if (cancelled) return
+        if (e instanceof CheckError && e.code === 'UNAUTHORIZED') return unauthorized()
+        setResponse((old) => ({
+          accessToken,
+          request,
+          history: old?.accessToken === accessToken ? old.history : undefined,
+          error: true,
+        }))
+      }
+    }
+    void load()
     return () => {
-      signal.cancelled = true
+      cancelled = true
     }
-  }, [load])
-
-  const loadMore = async () => {
-    if (state.kind !== 'ready' || state.more) return
-    setState({ ...state, more: true })
-    try {
-      const p = await listChecks(accessToken, state.page + 1)
-      setState({
-        kind: 'ready',
-        items: [...state.items, ...p.items],
-        page: p.page,
-        hasNext: p.hasNext,
-        more: false,
-      })
-    } catch (e) {
-      if (e instanceof CheckError && e.code === 'UNAUTHORIZED') return onUnauthorized()
-      setState({ ...state, more: false })
-    }
-  }
+  }, [accessToken, request, pageNumber])
 
   return (
     <TabLayout
       active="checklist"
-      onSelect={(tab) => (tab === 'checklist' ? void load() : onSelectTab(tab))}
+      onSelect={(tab) => (tab === 'checklist' ? refresh() : onSelectTab(tab))}
       onNew={onNew}
     >
       <div className="cltab">
@@ -110,31 +123,42 @@ export function ChecklistTabScreen({
         </section>
 
         <section className="cltab__history" aria-labelledby="cltab-history">
-          <h3 id="cltab-history" className="t-title-2">
-            내 확인 내역
-          </h3>
-          {state.kind === 'loading' && (
+          <div className="cltab__heading">
+            <h3 id="cltab-history" className="t-title-2">
+              내 확인 내역
+            </h3>
+            {history && (
+              <Button variant="secondary" size="m" disabled={loading} onClick={refresh}>
+                새로고침
+              </Button>
+            )}
+          </div>
+          {!history && loading && (
             <ul className="cltab__list" aria-busy="true" aria-label="내역 불러오는 중">
-              {[0, 1].map((i) => (
+              {[0, 1, 2].map((i) => (
                 <li key={i} className="cltab__skeleton" />
               ))}
             </ul>
           )}
-          {state.kind === 'error' && (
+          {!loading && current?.error && (
             <div className="cltab__empty" role="alert">
               <p className="t-title-2">내 확인 내역을 불러오지 못했어요</p>
-              <Button variant="secondary" size="m" onClick={() => void load()}>
+              <Button
+                variant="secondary"
+                size="m"
+                onClick={() => setRequest({ accessToken, page: pageNumber })}
+              >
                 다시 시도
               </Button>
             </div>
           )}
-          {state.kind === 'ready' && state.items.length === 0 && (
+          {history && history.items.length === 0 && (
             <p className="t-body-2 cltab__muted cltab__empty">아직 확인한 집이 없어요.</p>
           )}
-          {state.kind === 'ready' && state.items.length > 0 && (
+          {history && history.items.length > 0 && (
             <>
               <ul className="cltab__list" aria-labelledby="cltab-history">
-                {state.items.map((c) => {
+                {history.items.map((c) => {
                   // 응답에 주소가 없어서 이 브라우저에서 입력한 값이 있을 때만 주소를 보여 준다
                   const address = loadCheckInput(c.checkId)?.address ?? '체크리스트 확인'
                   const s = STATUS[c.status]
@@ -158,13 +182,13 @@ export function ChecklistTabScreen({
                   )
                 })}
               </ul>
-              {state.hasNext && (
+              {history.hasNext && (
                 <Button
                   variant="secondary"
                   size="m"
-                  disabled={state.more}
-                  aria-busy={state.more}
-                  onClick={() => void loadMore()}
+                  disabled={loading}
+                  aria-busy={loading && pageNumber > 0}
+                  onClick={() => setRequest({ accessToken, page: history.page + 1 })}
                 >
                   더 보기
                 </Button>

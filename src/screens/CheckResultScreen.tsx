@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import {
   CHECK_POLL_MS,
   CheckError,
   getCheck,
+  isDetailedCheck,
   type CheckInput,
   type CheckItem,
   type CheckResult,
@@ -10,10 +11,17 @@ import {
 import { Badge } from '../components/Badge'
 import { BottomCTA } from '../components/BottomCTA'
 import { Button } from '../components/Button'
-import { CheckItemCard } from '../components/CheckItemCard'
+import { CheckItemCard, LegalRefs } from '../components/CheckItemCard'
 import { Icon } from '../components/Icon'
 import { TopBar } from '../components/TopBar'
-import { GROUPS, INFO_IDS, ITEM_LABEL, PUBLIC_LINKS, formatInfoValue } from '../data/checklist'
+import {
+  GROUPS,
+  INFO_IDS,
+  ITEM_LABEL,
+  PUBLIC_LINKS,
+  REGISTRY_IDS,
+  formatInfoValue,
+} from '../data/checklist'
 import { monthDay, readWon } from '../lib/money'
 import './CheckResultScreen.css'
 
@@ -23,7 +31,7 @@ type Props = {
   /** 이 탭에서 입력한 값. 결과 응답에 주소가 없어서 화면이 들고 온다 */
   input: CheckInput | null
   onBack: () => void
-  /** 1단계 결과 → 등기부로 상세 확인 (08-3) */
+  /** 기본 확인 후 등기부 제출 또는 상세 확인 실패 후 재제출 */
   onRegistry: () => void
   /** 실패 → 입력 화면에서 다시 확인 */
   onRetry: () => void
@@ -47,29 +55,43 @@ export function CheckResultScreen({
   onRetry,
   onUnauthorized,
 }: Props) {
-  const [state, setState] = useState<State>({ kind: 'loading' })
+  const [snapshot, setSnapshot] = useState<{ checkId: string; accessToken: string; state: State }>()
+  const state: State =
+    snapshot?.checkId === checkId && snapshot.accessToken === accessToken
+      ? snapshot.state
+      : { kind: 'loading' }
   const [attempt, setAttempt] = useState(0)
-  const unauthorized = useRef(onUnauthorized)
-  useEffect(() => {
-    unauthorized.current = onUnauthorized
-  })
+  const unauthorized = useEffectEvent(onUnauthorized)
 
   // 3초마다 조회하고 COMPLETED·FAILED 가 오거나 화면을 떠나면 멈춘다
   useEffect(() => {
     let cancelled = false
     let timer: ReturnType<typeof setTimeout> | undefined
+    const setState = (state: State) => setSnapshot({ checkId, accessToken, state })
     const poll = async () => {
       try {
         const check = await getCheck(checkId, accessToken)
         if (cancelled) return
-        if (check.status === 'COMPLETED' && check.result)
+        if (check.checkId !== checkId)
+          return setState({ kind: 'error', message: '확인 결과를 불러오지 못했어요.' })
+        if (
+          check.status === 'COMPLETED' &&
+          check.result?.score &&
+          typeof check.result.notice === 'string' &&
+          check.result.notice.trim() &&
+          typeof check.result.disclaimer === 'string' &&
+          check.result.disclaimer.trim() &&
+          Array.isArray(check.result.items)
+        )
           return setState({ kind: 'completed', result: check.result })
         if (check.status === 'FAILED') return setState({ kind: 'failed' })
+        if (check.status !== 'PROCESSING')
+          return setState({ kind: 'error', message: '확인 결과를 불러오지 못했어요.' })
         setState({ kind: 'processing' })
         timer = setTimeout(() => void poll(), CHECK_POLL_MS)
       } catch (e) {
         if (cancelled) return
-        if (e instanceof CheckError && e.code === 'UNAUTHORIZED') return unauthorized.current()
+        if (e instanceof CheckError && e.code === 'UNAUTHORIZED') return unauthorized()
         setState({
           kind: 'error',
           message:
@@ -109,7 +131,9 @@ export function CheckResultScreen({
     )
   }
 
+  const submitted = isDetailedCheck(checkId)
   if (state.kind === 'failed') {
+    const reupload = submitted && input
     return (
       <div className="cres">
         <TopBar title="체크리스트 결과" onBack={onBack} />
@@ -124,7 +148,11 @@ export function CheckResultScreen({
             등기부로 확인하던 중이었다면 등기부를 다시 올려야 해요.
           </p>
         </div>
-        <BottomCTA onClick={onRetry}>다시 확인하기</BottomCTA>
+        {reupload ? (
+          <BottomCTA onClick={onRegistry}>등기부 다시 올리기</BottomCTA>
+        ) : (
+          <BottomCTA onClick={onRetry}>다시 확인하기</BottomCTA>
+        )}
       </div>
     )
   }
@@ -138,7 +166,7 @@ export function CheckResultScreen({
           <Button
             variant="secondary"
             onClick={() => {
-              setState({ kind: 'loading' })
+              setSnapshot(undefined)
               setAttempt((n) => n + 1)
             }}
           >
@@ -153,7 +181,20 @@ export function CheckResultScreen({
   const { checked, passed, missing } = result.score
   const failed = checked - passed
   const byId = new Map<string, CheckItem>(result.items.map((i) => [i.id, i]))
-  const stage1 = result.grade === null
+  // 이전 세션의 내역에는 제출 여부가 없다. 열람일과 등기 항목 판독 흔적도 확인한다.
+  const unreadable = result.items.some(
+    (item) => REGISTRY_IDS.has(item.id) && item.status === 'unreadable',
+  )
+  const detailed = submitted || !!result.registry_viewed_on || unreadable
+  const noGrade = result.grade == null
+  const canUpload = input && (detailed || submitted === false)
+  // 엔진이 미제출과 판독 실패에 공통으로 보내는 확정 표현만 바꾼다. 열람일·호수 안내는 보존한다.
+  const notice = noGrade
+    ? result.notice.replace(
+        '등기부를 올리면 근저당과 권리 제한까지 확인해 등급을 알려 드립니다.',
+        '등기부 항목을 하나라도 확인해야 등급을 표시합니다.',
+      )
+    : result.notice
 
   return (
     <div className="cres">
@@ -193,18 +234,31 @@ export function CheckResultScreen({
               {monthDay(result.registry_viewed_on)} 열람한 등기부 기준
             </p>
           )}
-          <p className="cres__notice t-body-2">{result.notice}</p>
+          <p className="cres__notice t-body-2">{notice}</p>
         </section>
 
-        {stage1 && input && (
+        {noGrade && (
           <section className="cres__upsell" aria-labelledby="cres-upsell">
             <h3 id="cres-upsell" className="t-title-2">
-              등기부를 올리면 더 확인할 수 있어요
+              {detailed
+                ? unreadable
+                  ? '등기부를 읽지 못했어요'
+                  : '등기부 항목을 확인하지 못했어요'
+                : canUpload
+                  ? '등기부로 더 확인할 수 있어요'
+                  : '등기부 항목은 확인되지 않았어요'}
             </h3>
             <p className="t-body-2 cres__secondary">
-              앞선 담보·권리 제한 등기·최근 소유권 이전·선순위 채권 비율을 확인하고, 공공기관 기준
-              확인 결과(등급)가 나와요.
+              {detailed
+                ? '등기부에서 글자를 선택할 수 있는지, 주소와 동·호가 맞는지 확인해 주세요.'
+                : '등기부로 앞선 담보·권리 제한 등기·최근 소유권 이전을 확인해요. 읽지 못한 항목은 확인 건수에서 빠져요.'}
+              {!canUpload && ' 주소와 계약 조건을 다시 입력한 뒤 등기부를 올려 주세요.'}
             </p>
+            {detailed && input && (
+              <Button variant="secondary" size="m" onClick={onRetry}>
+                주소와 계약 조건 수정하기
+              </Button>
+            )}
           </section>
         )}
 
@@ -243,6 +297,7 @@ export function CheckResultScreen({
                 )}
                 {item.evidence && <p className="t-body-2 cres__secondary">{item.evidence}</p>}
                 {item.source && <p className="t-caption cres__muted">{item.source}</p>}
+                <LegalRefs item={item} />
               </div>
             ))}
         </section>
@@ -268,7 +323,14 @@ export function CheckResultScreen({
 
         <p className="t-body-3 cres__muted cres__disclaimer">{result.disclaimer}</p>
       </div>
-      {stage1 && input && <BottomCTA onClick={onRegistry}>등기부로 상세 확인하기</BottomCTA>}
+      {noGrade &&
+        (canUpload ? (
+          <BottomCTA onClick={onRegistry}>
+            {detailed ? '등기부 다시 올리기' : '등기부로 상세 확인하기'}
+          </BottomCTA>
+        ) : (
+          <BottomCTA onClick={onRetry}>계약 조건 다시 입력하기</BottomCTA>
+        ))}
     </div>
   )
 }

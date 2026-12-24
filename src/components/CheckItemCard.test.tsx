@@ -39,13 +39,41 @@ describe('CheckItemCard', () => {
     expect(within(card).queryByText(/기준 통과/)).not.toBeInTheDocument()
     expect(
       within(card).getByText(
-        status === 'missing' ? '등기부를 올리면 확인할 수 있어요.' : '자료를 읽지 못했어요.',
+        status === 'missing' ? '등기부 확인에 필요한 자료가 없어요.' : '자료를 읽지 못했어요.',
       ),
     ).toBeInTheDocument()
   })
 
   it('checked 여도 passed 가 null 이면 통과로 보지 않는다', () => {
     renderItem({ id: 'illegal_building', status: 'checked', passed: null })
+    expect(screen.getByText('확인 못 함')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['guarantee_insurance', 100_000_000, 120_000_000, '100,000,000원 / 한도 120,000,000원'],
+    ['guarantee_insurance', 100_000_001, 0, '100,000,001원 / 한도 0원'],
+    ['guarantee_insurance', 5_000_000, null, '5,000,000원'],
+    ['prior_mortgage', 0, null, '0원'],
+    ['recent_transfer', 0, 30, '0일 / 기준 30일'],
+    ['jeonse_ratio', 0.70000001, 0.7, '70% 초과 / 기준 70%'],
+    ['senior_debt_ratio', 1.25999999, 1.26, '126% 미만 / 기준 126%'],
+    ['senior_debt_ratio', 1.26, 1.26, '126% / 기준 126%'],
+    ['senior_debt_ratio', 1.3667, 1.26, '136.67% / 기준 126%'],
+  ] as const)('%s의 값 %s와 기준 %s에 맞는 단위를 붙인다', (id, value, threshold, text) => {
+    renderItem({ id, status: 'checked', passed: false, value, threshold })
+    expect(screen.getByText(text)).toBeInTheDocument()
+    expect(screen.getByText('기준 미통과')).toBeInTheDocument()
+  })
+
+  it('보증보험 한도만 있고 보증금이 없으면 0원으로 채우지 않는다', () => {
+    renderItem({
+      id: 'guarantee_insurance',
+      status: 'missing',
+      passed: null,
+      value: null,
+      threshold: 120_000_000,
+    })
+    expect(screen.queryByText(/0원/)).not.toBeInTheDocument()
     expect(screen.getByText('확인 못 함')).toBeInTheDocument()
   })
 
@@ -67,7 +95,7 @@ describe('CheckItemCard', () => {
           article: '제3조',
           title: '대항력 등',
           text: '조문 본문',
-          effective_date: null,
+          effective_date: '20261221',
           url: 'https://www.law.go.kr/법령/주택임대차보호법/제3조',
         },
       ],
@@ -78,6 +106,7 @@ describe('CheckItemCard', () => {
     await userEvent.click(toggle)
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByText('주택임대차보호법 제3조 (대항력 등)')).toBeInTheDocument()
+    expect(screen.getByText('시행일 2026.12.21')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /국가법령정보센터에서 보기/ })).toHaveAttribute(
       'href',
       'https://www.law.go.kr/법령/주택임대차보호법/제3조',

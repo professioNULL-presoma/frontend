@@ -1,5 +1,5 @@
 import type { CheckItem, ItemId, UserCheckKey } from '../api/checks'
-import { readWon } from '../lib/money'
+import { formatNumber, readWon } from '../lib/money'
 
 /**
  * 체크리스트 항목 이름·묶음·값 표시 (docs/design-harness.md 5-4, harness docs/check.md v0.3).
@@ -24,7 +24,7 @@ export const ITEM_LABEL: Record<ItemId, string> = {
 export const GROUPS: { title: string; sub: string; ids: ItemId[] }[] = [
   {
     title: '보증금이 시세보다 높지 않은지',
-    sub: '실거래가·공시가격과 비교했어요',
+    sub: '실거래가·공시가격과 비교해요',
     ids: ['jeonse_ratio', 'guarantee_insurance', 'senior_debt_ratio'],
   },
   {
@@ -34,7 +34,7 @@ export const GROUPS: { title: string; sub: string; ids: ItemId[] }[] = [
   },
   {
     title: '건물이 위반건축물은 아닌지',
-    sub: '건축물대장으로 확인했어요',
+    sub: '건축물대장으로 확인해요',
     ids: ['illegal_building'],
   },
   {
@@ -47,12 +47,10 @@ export const GROUPS: { title: string; sub: string; ids: ItemId[] }[] = [
 /** 점수에서 빠지는 안내 항목. 통과·미통과 배지를 달지 않는다 */
 export const INFO_IDS: ItemId[] = ['priority_repayment', 'balance_day_registry']
 
-const RATIO_IDS = new Set<string>(['jeonse_ratio', 'guarantee_insurance', 'senior_debt_ratio'])
-const REGISTRY_IDS = new Set<string>([
+export const REGISTRY_IDS = new Set<ItemId>([
   'prior_mortgage',
   'title_restriction',
   'recent_transfer',
-  'senior_debt_ratio',
 ])
 
 /** 사용자 체크를 확인하지 않았을 때 알려 줄 확인 방법 */
@@ -63,13 +61,32 @@ const HOW_TO_CHECK: Record<UserCheckKey, string> = {
   landlord_hug_list: 'HUG 안심전세포털에서 조회해 보세요.',
 }
 
-const percent = (v: number) => `${Math.round(v * 100)}%`
+const percent = new Intl.NumberFormat('ko-KR', { style: 'percent', maximumFractionDigits: 2 })
+const won = (amount: number) => `${formatNumber(amount)}원`
 
-/** "82% / 기준 70%". 비율 항목만 값을 보여 준다. 값이 없으면 null */
+/** 실제 비교는 엔진이 한다. 반올림으로 기준과 같아 보일 때에도 차이를 표시한다. */
 export function formatValue(item: CheckItem): string | null {
   const { value, threshold } = item
-  if (value == null || !RATIO_IDS.has(item.id)) return null
-  return threshold == null ? percent(value) : `${percent(value)} / 기준 ${percent(threshold)}`
+  if (value == null) return null
+  switch (item.id) {
+    case 'jeonse_ratio':
+    case 'senior_debt_ratio': {
+      const ratio = percent.format(value)
+      if (threshold == null) return ratio
+      const limit = percent.format(threshold)
+      if (ratio === limit && value !== threshold)
+        return `${limit} ${value > threshold ? '초과' : '미만'} / 기준 ${limit}`
+      return `${ratio} / 기준 ${limit}`
+    }
+    case 'guarantee_insurance':
+      return threshold == null ? won(value) : `${won(value)} / 한도 ${won(threshold)}`
+    case 'prior_mortgage':
+      return won(value)
+    case 'recent_transfer':
+      return threshold == null ? `${value}일` : `${value}일 / 기준 ${threshold}일`
+    default:
+      return null
+  }
 }
 
 /** 안내 항목의 금액 기준 (최우선변제: 보증금과 지역 기준 금액) */
@@ -84,7 +101,7 @@ export type ItemState = 'pass' | 'fail' | 'unknown'
 
 /** checked + passed true/false 만 통과·미통과. missing·unreadable 은 절대 통과로 보지 않는다 */
 export function itemState(item: CheckItem): ItemState {
-  if (item.status !== 'checked' || item.passed == null) return 'unknown'
+  if (item.status !== 'checked' || typeof item.passed !== 'boolean') return 'unknown'
   return item.passed ? 'pass' : 'fail'
 }
 
@@ -95,7 +112,7 @@ export function unknownReason(item: CheckItem): string {
     return `확인하지 않았어요. ${HOW_TO_CHECK[item.id as UserCheckKey]}`
   }
   if (item.status === 'unreadable') return '자료를 읽지 못했어요.'
-  if (REGISTRY_IDS.has(item.id)) return '등기부를 올리면 확인할 수 있어요.'
+  if (REGISTRY_IDS.has(item.id)) return '등기부 확인에 필요한 자료가 없어요.'
   return '자료가 없어 확인하지 못했어요.'
 }
 
