@@ -15,3 +15,11 @@
   background: var(--color-blue-50);
   color: var(--color-blue-500);
 }
+.bottom-cta__error {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-m);
+  background: var(--color-red-50);
+  color: var(--color-red-text);
+  overflow-wrap: anywhere;
+}

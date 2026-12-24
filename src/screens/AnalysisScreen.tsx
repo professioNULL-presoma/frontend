@@ -222,7 +222,7 @@ export function AnalysisScreen({
             읽고 있어요
           </h2>
           <p className="t-body-2 analysis__secondary">
-            보통 1~2분 걸려요. 화면을 나가도 분석은 계속돼요.
+            1분 정도 걸려요. 화면을 나가도 분석은 계속돼요.
           </p>
         </div>
 

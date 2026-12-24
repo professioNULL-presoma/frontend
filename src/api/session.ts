@@ -1,3 +1,4 @@
+import { clearCheckSession } from './checkSession'
 import type { LoginData } from './auth'
 
 const KEY = 'jipsa.session'
@@ -13,6 +14,7 @@ export function saveSession(data: LoginData) {
     sessionId,
     user: { nickname },
   } = data
+  clearCheckSession()
   previousAccessTokens.clear()
   if (sessionId) {
     // Keep only the metadata needed to resume. The refresh token stays in the HttpOnly cookie.
@@ -45,6 +47,7 @@ export function updateAccessToken(sessionId: string, accessToken: string) {
   if (saved?.sessionId !== sessionId) return false
   const previous = loadSession()
   if (previous) previousAccessTokens.add(previous.accessToken)
+  else clearCheckSession()
   sessionStorage.setItem(KEY, JSON.stringify({ ...saved, accessToken }))
   window.dispatchEvent(new Event(SESSION_UPDATED))
   return true
@@ -56,6 +59,7 @@ export function ownsAccessToken(session: Session, authorization: string | null) 
 }
 export function clearSession(sessionId = loadSession()?.sessionId) {
   if (sessionId && loadSavedLogin()?.sessionId === sessionId) localStorage.removeItem(RESUME_KEY)
+  clearCheckSession()
   previousAccessTokens.clear()
   sessionStorage.removeItem(KEY)
 }

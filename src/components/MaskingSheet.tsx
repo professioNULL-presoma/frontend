@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { BottomSheet } from './BottomSheet'
 import { Button } from './Button'
 import { Checkbox } from './Checkbox'
@@ -40,12 +40,15 @@ export function MaskingSheet({ files, finish }: MaskRequest) {
 }
 
 // 등기부는 임대차계약서 등록이나 재촬영 요청에 넣지 않는다.
-function RegistryReview({
+// onCopy 가 있으면(체크리스트 08-3) 만든 사본을 내려받게 하지 않고 넘겨준다.
+export function RegistryReview({
   file,
   finish,
+  onCopy,
 }: {
   file: File
   finish: (result: null | 'reset') => void
+  onCopy?: (copy: File) => void
 }) {
   const [pages, setPages] = useState<string[][]>()
   const [index, setIndex] = useState(0)
@@ -54,6 +57,10 @@ function RegistryReview({
   const [failed, setFailed] = useState(false)
   const [copy, setCopy] = useState<{ url: string; name: string }>()
   const close = useCallback(() => finish(copy ? 'reset' : null), [copy, finish])
+  const deliver = useRef(onCopy)
+  useEffect(() => {
+    deliver.current = onCopy
+  })
   const last = index + 1 === pages?.length
 
   useEffect(() => {
@@ -64,6 +71,7 @@ function RegistryReview({
       .then(({ writeRegistry }) => writeRegistry(pages))
       .then((result) => {
         if (cancelled) return
+        if (deliver.current) return deliver.current(result)
         url = URL.createObjectURL(result)
         setCopy({ url, name: result.name })
       })
@@ -160,7 +168,8 @@ function RegistryReview({
             {index + 1} / {pages.length}쪽
           </p>
           <p className="t-body-2 masking__hint">
-            아래 등기 항목만 새 PDF에 담아요. 원본과 비교해 권리, 날짜, 금액이 다르면 닫아 주세요.
+            이미지 속 글자는 새 PDF에 담기지 않아요. 아래 항목을 원본과 비교해 권리, 날짜, 금액이
+            빠졌거나 다르면 닫아 주세요.
           </p>
           <div className="t-body-2 masking__preview">
             {pages[index]?.map((line, i) => (
