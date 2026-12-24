@@ -40,9 +40,9 @@ type Props = {
 
 type State =
   | { kind: 'loading' }
-  | { kind: 'processing' }
+  | { kind: 'processing'; address: string }
   | { kind: 'completed'; result: CheckResult; address: string }
-  | { kind: 'failed' }
+  | { kind: 'failed'; address: string }
   | { kind: 'error'; message: string }
 
 /** 08-1 체크리스트 결과 · 확인 중 · 실패 (docs/design-harness.md 5-4) */
@@ -74,6 +74,7 @@ export function CheckResultScreen({
         if (cancelled) return
         if (check.checkId !== checkId)
           return setState({ kind: 'error', message: '확인 결과를 불러오지 못했어요.' })
+        const address = typeof check.address === 'string' ? check.address.trim() : ''
         if (
           check.status === 'COMPLETED' &&
           check.result?.score &&
@@ -86,12 +87,12 @@ export function CheckResultScreen({
           return setState({
             kind: 'completed',
             result: check.result,
-            address: typeof check.address === 'string' ? check.address.trim() : '',
+            address,
           })
-        if (check.status === 'FAILED') return setState({ kind: 'failed' })
+        if (check.status === 'FAILED') return setState({ kind: 'failed', address })
         if (check.status !== 'PROCESSING')
           return setState({ kind: 'error', message: '확인 결과를 불러오지 못했어요.' })
-        setState({ kind: 'processing' })
+        setState({ kind: 'processing', address })
         timer = setTimeout(() => void poll(), CHECK_POLL_MS)
       } catch (e) {
         if (cancelled) return
@@ -123,6 +124,9 @@ export function CheckResultScreen({
           <h2 className="t-title-1">
             {state.kind === 'loading' ? '결과를 불러오고 있어요' : '공공 데이터를 확인하고 있어요'}
           </h2>
+          {state.kind === 'processing' && state.address && (
+            <p className="t-body-2">{state.address}</p>
+          )}
           {state.kind === 'processing' && (
             <p className="t-body-2 cres__muted">
               등기부를 올렸다면 30초 정도 걸려요.
@@ -146,6 +150,7 @@ export function CheckResultScreen({
             <Icon name="warn" size={32} />
           </span>
           <h2 className="t-title-1">확인을 마치지 못했어요</h2>
+          {state.address && <p className="t-body-2">{state.address}</p>}
           <p className="t-body-2 cres__muted">
             잠시 후 다시 시도해 주세요.
             <br />
