@@ -315,6 +315,16 @@ describe('CheckResultScreen', () => {
     await vi.waitFor(() => expect(p.onUnauthorized).toHaveBeenCalled())
   })
 
+  it('재로그인 뒤에는 서버에 저장한 동·호만 표시하고 계약 조건을 다시 입력받는다', async () => {
+    const address = '가상시 예시로 1 101동 0101호'
+    vi.spyOn(api, 'getCheck').mockResolvedValue({ ...completed(false), address })
+    render(<CheckResultScreen {...props()} input={null} />)
+    expect(await screen.findByText(address)).toBeInTheDocument()
+    expect(screen.queryByText(/· 보증금/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '계약 조건 다시 입력하기' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '등기부로 상세 확인하기' })).not.toBeInTheDocument()
+  })
+
   it('없는 결과면 찾을 수 없다고 알린다', async () => {
     vi.spyOn(api, 'getCheck').mockRejectedValue(new api.CheckError('CHECK_NOT_FOUND', 'x', 404))
     render(<CheckResultScreen {...props()} />)

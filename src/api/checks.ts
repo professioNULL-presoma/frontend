@@ -85,13 +85,19 @@ export type CheckResult = {
 export type CheckStatus = 'PROCESSING' | 'COMPLETED' | 'FAILED'
 
 export type Check = {
+  address?: string | null
   checkId: string
   status: CheckStatus
   result: CheckResult | null
   failure: { code: string; message: string } | null
 }
 
-export type CheckSummary = { checkId: string; status: CheckStatus; createdAt: string }
+export type CheckSummary = {
+  checkId: string
+  status: CheckStatus
+  createdAt: string
+  address?: string | null
+}
 export type CheckPage = { items: CheckSummary[]; page: number; size: number; hasNext: boolean }
 
 export class CheckError extends Error {
@@ -349,7 +355,12 @@ async function mockCreate(input: CheckInput, uploadId: string | null) {
   await new Promise((r) => setTimeout(r, 300))
   const checkId = crypto.randomUUID()
   mockChecks.unshift({
-    summary: { checkId, status: 'PROCESSING', createdAt: new Date().toISOString() },
+    summary: {
+      checkId,
+      status: 'PROCESSING',
+      createdAt: new Date().toISOString(),
+      address: input.address.trim(),
+    },
     input,
     uploadId,
     at: Date.now(),
@@ -363,11 +374,18 @@ async function mockGet(checkId: string): Promise<Check> {
   const c = mockChecks.find((x) => x.summary.checkId === checkId)
   if (!c) throw new CheckError('CHECK_NOT_FOUND', '확인 결과를 찾을 수 없어요.', 404)
   if (Date.now() - c.at < MOCK_CHECK_MS)
-    return { checkId, status: 'PROCESSING', result: null, failure: null }
+    return {
+      checkId,
+      address: c.summary.address,
+      status: 'PROCESSING',
+      result: null,
+      failure: null,
+    }
   if (c.input.address.includes('실패')) {
     c.summary.status = 'FAILED'
     return {
       checkId,
+      address: c.summary.address,
       status: 'FAILED',
       result: null,
       failure: { code: 'CHECK_FAILED', message: '확인을 완료하지 못했습니다.' },
@@ -376,6 +394,7 @@ async function mockGet(checkId: string): Promise<Check> {
   c.summary.status = 'COMPLETED'
   return {
     checkId,
+    address: c.summary.address,
     status: 'COMPLETED',
     result: mockResult(c.input, c.uploadId !== null),
     failure: null,

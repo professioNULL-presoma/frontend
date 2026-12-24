@@ -2,6 +2,7 @@ import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as api from '../api/checks'
+import { clearCheckSession } from '../api/checkSession'
 import { ChecklistTabScreen } from './ChecklistTabScreen'
 
 const props = () => ({
@@ -15,7 +16,7 @@ const props = () => ({
 
 afterEach(() => {
   vi.restoreAllMocks()
-  sessionStorage.clear()
+  clearCheckSession()
 })
 
 describe('ChecklistTabScreen', () => {
@@ -74,6 +75,39 @@ describe('ChecklistTabScreen', () => {
     expect(screen.queryByRole('button', { name: '더 보기' })).not.toBeInTheDocument()
   })
 
+  it('재로그인 후 세션에 입력이 없어도 동·호를 표시하고 더 보기에서 같은 주소의 다른 건을 연다', async () => {
+    clearCheckSession()
+    const address = '가상시 예시로 1 101동 0101호'
+    const row = {
+      checkId: 'new',
+      status: 'COMPLETED',
+      createdAt: '2026-12-20T01:00:00Z',
+      address,
+    } as const
+    vi.spyOn(api, 'listChecks')
+      .mockResolvedValueOnce({ items: [row], page: 0, size: 20, hasNext: true })
+      .mockResolvedValueOnce({
+        items: [
+          { ...row, checkId: 'detail', address: '  ' + address + '  ' },
+          { ...row, checkId: 'legacy', address: null },
+          { ...row, checkId: 'blank', address: '  ' },
+        ],
+        page: 1,
+        size: 20,
+        hasNext: false,
+      })
+    const p = props()
+    render(<ChecklistTabScreen {...p} />)
+    expect(await screen.findByText(address)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '더 보기' }))
+    expect(await screen.findAllByText('체크리스트 확인')).toHaveLength(2)
+    const rows = screen.getAllByRole('button', { name: /101동 0101호/ })
+    expect(rows).toHaveLength(2)
+    await userEvent.click(rows[1]!)
+    expect(p.onOpen).toHaveBeenCalledWith('detail')
+    expect(sessionStorage.getItem('jipsa.checkInputs')).toBeNull()
+  })
+
   it('401이면 다시 로그인으로 보낸다', async () => {
     vi.spyOn(api, 'listChecks').mockRejectedValue(new api.CheckError('UNAUTHORIZED', 'x', 401))
     const p = props()
@@ -87,7 +121,14 @@ describe('ChecklistTabScreen', () => {
       rejectMore = reject
     })
     const page = {
-      items: [{ checkId: 'old', status: 'FAILED', createdAt: '2026-12-20T01:00:00Z' }],
+      items: [
+        {
+          checkId: 'old',
+          address: '가상동 001호',
+          status: 'FAILED',
+          createdAt: '2026-12-20T01:00:00Z',
+        },
+      ],
       page: 0,
       size: 20,
       hasNext: true,
@@ -101,11 +142,13 @@ describe('ChecklistTabScreen', () => {
     const { rerender } = render(<ChecklistTabScreen {...p} />)
     await userEvent.click(await screen.findByRole('button', { name: '더 보기' }))
     rerender(<ChecklistTabScreen {...p} accessToken="other" />)
+    expect(screen.queryByText('가상동 001호')).not.toBeInTheDocument()
     expect(screen.queryByText('확인 못 마침')).not.toBeInTheDocument()
     expect(await screen.findByText('아직 확인한 집이 없어요.')).toBeInTheDocument()
     expect(list).toHaveBeenLastCalledWith('other')
     await act(async () => rejectMore(new api.CheckError('UNAUTHORIZED', 'expired', 401)))
     expect(p.onUnauthorized).not.toHaveBeenCalled()
+    expect(screen.queryByText('가상동 001호')).not.toBeInTheDocument()
     expect(screen.queryByText('확인 못 마침')).not.toBeInTheDocument()
   })
 

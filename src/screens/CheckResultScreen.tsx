@@ -28,7 +28,7 @@ import './CheckResultScreen.css'
 type Props = {
   checkId: string
   accessToken: string
-  /** 이 탭에서 입력한 값. 결과 응답에 주소가 없어서 화면이 들고 온다 */
+  /** 현재 세션에서만 보증금·계약일 표시와 재접수에 사용한다. */
   input: CheckInput | null
   onBack: () => void
   /** 기본 확인 후 등기부 제출 또는 상세 확인 실패 후 재제출 */
@@ -41,7 +41,7 @@ type Props = {
 type State =
   | { kind: 'loading' }
   | { kind: 'processing' }
-  | { kind: 'completed'; result: CheckResult }
+  | { kind: 'completed'; result: CheckResult; address: string }
   | { kind: 'failed' }
   | { kind: 'error'; message: string }
 
@@ -83,7 +83,11 @@ export function CheckResultScreen({
           check.result.disclaimer.trim() &&
           Array.isArray(check.result.items)
         )
-          return setState({ kind: 'completed', result: check.result })
+          return setState({
+            kind: 'completed',
+            result: check.result,
+            address: typeof check.address === 'string' ? check.address.trim() : '',
+          })
         if (check.status === 'FAILED') return setState({ kind: 'failed' })
         if (check.status !== 'PROCESSING')
           return setState({ kind: 'error', message: '확인 결과를 불러오지 못했어요.' })
@@ -178,6 +182,7 @@ export function CheckResultScreen({
   }
 
   const { result } = state
+  const address = state.address || input?.address
   const { checked, passed, missing } = result.score
   const failed = checked - passed
   const byId = new Map<string, CheckItem>(result.items.map((i) => [i.id, i]))
@@ -201,10 +206,15 @@ export function CheckResultScreen({
       <TopBar title="체크리스트 결과" onBack={onBack} />
       <div className="cres__body">
         <section className="cres__summary" aria-labelledby="cres-title">
-          {input && (
+          {address && (
             <p className="t-body-3 cres__muted">
-              {input.address} · 보증금 {readWon(input.deposit)} · 계약일{' '}
-              {monthDay(input.contractDate)}
+              {address}
+              {input && (
+                <>
+                  {' '}
+                  · 보증금 {readWon(input.deposit)} · 계약일 {monthDay(input.contractDate)}
+                </>
+              )}
             </p>
           )}
           {result.grade && (
