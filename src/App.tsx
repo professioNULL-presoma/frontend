@@ -4,6 +4,7 @@ import {
   loadSession,
   revokeSession,
   saveSession,
+  withdraw,
   type LoginData,
   type Session,
 } from './api/auth'
@@ -464,6 +465,11 @@ export function App({ maskContractFiles }: Props = {}) {
         nickname={session.nickname}
         onLogout={async () => {
           if (session.sessionId) await revokeSession(session.sessionId)
+          logout()
+          go('#/')
+        }}
+        onWithdraw={async (password) => {
+          await withdraw(session.accessToken, password)
           logout()
           go('#/')
         }}

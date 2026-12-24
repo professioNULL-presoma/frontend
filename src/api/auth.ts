@@ -173,4 +173,30 @@ export async function revokeSession(sessionId: string) {
   )
 }
 
+/**
+ * 회원 탈퇴: DELETE /api/v1/users/me (204). 비밀번호로 본인을 다시 확인한다.
+ * 서버가 체크리스트 기록과 로그인 세션을 지우고 refresh 쿠키를 만료한다.
+ */
+export async function withdraw(accessToken: string, password: string): Promise<void> {
+  if (useMock) {
+    await new Promise((r) => setTimeout(r, 400))
+    if (!password) throw new AuthError('INVALID_CREDENTIALS', '비밀번호가 맞지 않아요.')
+    return
+  }
+  try {
+    // 세션 잠금을 잡지 않는다: 토큰이 만료되면 request 가 refreshSession 으로 같은 잠금을 요청하므로
+    // 여기서 잡으면 서로 기다리며 멈춘다.
+    await request<void>('/v1/users/me', {
+      method: 'DELETE',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({ password }),
+    })
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 'INVALID_CREDENTIALS')
+      throw new AuthError('INVALID_CREDENTIALS', '비밀번호가 맞지 않아요.')
+    throw e
+  }
+}
+
 export { clearSession, loadSession, saveSession, type Session } from './session'
