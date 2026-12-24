@@ -27,7 +27,14 @@ function areaScale(matrix: ArrayLike<number>) {
   return Math.abs(matrix[0]! * matrix[3]! - matrix[1]! * matrix[2]!)
 }
 
-function isScannedPage(view: number[], ops: PDFOperatorList) {
+/**
+ * 그려진 이미지 면적 합이 쪽 면적의 이 비율을 넘으면 스캔본으로 보고 막는다.
+ * 인터넷등기소 등기부 첫 쪽의 QR(약 38pt)·띠(약 140×17pt)는 1%도 되지 않아 통과하고,
+ * 쪽 전체가 이미지인 스캔본은 걸러진다.
+ */
+export const SCAN_AREA_RATIO = 0.3
+
+export function isScannedPage(view: number[], ops: Pick<PDFOperatorList, 'fnArray' | 'argsArray'>) {
   const pageArea = (view[2]! - view[0]!) * (view[3]! - view[1]!)
   if (!Number.isFinite(pageArea) || pageArea <= 0) return true
   const stack: number[] = []
@@ -75,7 +82,7 @@ function isScannedPage(view: number[], ops: PDFOperatorList) {
           area += scale * areaScale(image.transform)
         break
     }
-    if (!Number.isFinite(area) || area >= pageArea / 2) return true
+    if (!Number.isFinite(area) || area > pageArea * SCAN_AREA_RATIO) return true
   }
   return false
 }
