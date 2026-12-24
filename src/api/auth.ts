@@ -184,14 +184,14 @@ export async function withdraw(accessToken: string, password: string): Promise<v
     return
   }
   try {
-    await withSessionLock(() =>
-      request<void>('/v1/users/me', {
-        method: 'DELETE',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
-        body: JSON.stringify({ password }),
-      }),
-    )
+    // 세션 잠금을 잡지 않는다: 토큰이 만료되면 request 가 refreshSession 으로 같은 잠금을 요청하므로
+    // 여기서 잡으면 서로 기다리며 멈춘다.
+    await request<void>('/v1/users/me', {
+      method: 'DELETE',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({ password }),
+    })
   } catch (e) {
     if (e instanceof ApiError && e.code === 'INVALID_CREDENTIALS')
       throw new AuthError('INVALID_CREDENTIALS', '비밀번호가 맞지 않아요.')
