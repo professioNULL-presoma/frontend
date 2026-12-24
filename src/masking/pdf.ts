@@ -1,6 +1,9 @@
-import { getDocument, GlobalWorkerOptions, OPS } from 'pdfjs-dist'
+// legacy 빌드를 쓴다. 기본 빌드는 Uint8Array.prototype.toHex(크롬 140+)를 그대로 호출해서
+// 크롬 140 미만·업데이트가 안 된 웹뷰에서는 PDF를 열자마자 실패한다. 워커는 따로 도는
+// 전역이라 앱 쪽 폴리필로는 막을 수 없고, legacy 빌드는 본체·워커 모두 폴리필을 담고 있다.
+import { getDocument, GlobalWorkerOptions, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import type { PDFOperatorList } from 'pdfjs-dist/types/src/display/api'
-import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import worker from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 import fontUrl from '@expo-google-fonts/nanum-gothic/400Regular/NanumGothic_400Regular.ttf?url'
 import { registryPreview } from './registry'
 

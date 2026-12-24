@@ -158,6 +158,32 @@ describe('CheckResultScreen', () => {
     },
   )
 
+  it.each([
+    ['확인 필요. 입력한 호수와 등기부 표제부의 호수가 다릅니다.', '입력한 동·호와 등기부가 달라요'],
+    ['확인 필요. 입력한 동과 등기부 표제부의 동이 다릅니다.', '입력한 동·호와 등기부가 달라요'],
+    [
+      '확인 필요. 등기부 표제부에서 호수를 확인할 수 없습니다.',
+      '등기부와 주소를 맞춰 보지 못했어요',
+    ],
+    ['확인 필요. 등기부를 읽지 못해 입력한 호수와 대조할 수 없습니다.', '등기부를 읽지 못했어요'],
+    ['갑구 판독 불가', '등기부를 읽지 못했어요'],
+  ])('등기부를 확인하지 못한 이유에 맞는 제목을 보여 준다 (%s)', async (evidence, title) => {
+    vi.spyOn(api, 'isDetailedCheck').mockReturnValue(true)
+    const check = completed(false)
+    for (const item of check.result!.items) {
+      if (['prior_mortgage', 'title_restriction', 'recent_transfer'].includes(item.id)) {
+        item.status = 'unreadable'
+        item.passed = null
+        item.evidence = evidence
+      }
+    }
+    vi.spyOn(api, 'getCheck').mockResolvedValue(check)
+    render(<CheckResultScreen {...props()} />)
+    expect(await screen.findByRole('heading', { name: title })).toBeInTheDocument()
+    if (title !== '등기부를 읽지 못했어요')
+      expect(screen.queryByText('등기부를 읽지 못했어요')).not.toBeInTheDocument()
+  })
+
   it('입력 기록이 사라진 내역은 미제출로 단정하지 않고 계약 조건을 다시 받는다', async () => {
     vi.spyOn(api, 'isDetailedCheck').mockReturnValue(undefined)
     vi.spyOn(api, 'getCheck').mockResolvedValue(completed(false))

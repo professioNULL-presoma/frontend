@@ -21,6 +21,25 @@ export default tseslint.config(
         'error',
         { controlComponents: ['Checkbox'], assert: 'either', depth: 3 },
       ],
+      // 기본 빌드는 크롬 140 미만에서 PDF를 열지 못한다 (src/masking/pdf.ts). 타입만은 괜찮다.
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'pdfjs-dist',
+              message: "Use 'pdfjs-dist/legacy/build/pdf.mjs' (old Chrome/WebView support).",
+              allowTypeImports: true,
+            },
+          ],
+          patterns: [
+            {
+              group: ['pdfjs-dist/build/*'],
+              message: "Use 'pdfjs-dist/legacy/build/*' (old Chrome/WebView support).",
+            },
+          ],
+        },
+      ],
       'no-restricted-syntax': [
         'error',
         {

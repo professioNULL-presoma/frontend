@@ -43,6 +43,12 @@ type Props = {
   onSubmit: (input: CheckInput) => Promise<void>
 }
 
+/** 마지막 낱말의 받침에 맞춰 을/를을 붙인다. 예) 계약일을, 주소를 */
+const objectParticle = (word: string) => {
+  const code = word.charCodeAt(word.length - 1) - 0xac00
+  return code >= 0 && code <= 11171 && code % 28 !== 0 ? '을' : '를'
+}
+
 const wonText = (n: number | null | undefined) => (n == null ? '' : formatNumber(n))
 
 // 잘못된 금액을 고칠 수 있도록 입력 도중에는 그대로 두고, 유효할 때만 쉼표를 정리한다.
@@ -94,7 +100,7 @@ export function ChecklistInputScreen({ initial, onBack, onSubmit }: Props) {
     depositWon === null && '보증금',
     rentWon === null && '월세',
     !dateOk && '계약일',
-  ].filter(Boolean)
+  ].filter((w): w is string => typeof w === 'string')
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -241,7 +247,8 @@ export function ChecklistInputScreen({ initial, onBack, onSubmit }: Props) {
             ? null
             : !address && fields.base.trim()
               ? (errors.base ?? errors.dong ?? errors.ho)
-              : (moneyError ?? `${missing.join('·')}을(를) 입력하면 버튼이 켜져요`)
+              : (moneyError ??
+                `${missing.join('·')}${objectParticle(missing.at(-1) ?? '')} 입력하면 버튼이 켜져요`)
         }
       >
         {busy ? '접수하는 중…' : '기본 확인하기'}

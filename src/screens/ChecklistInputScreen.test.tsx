@@ -31,6 +31,16 @@ describe('ChecklistInputScreen', () => {
     await fillRequired()
     fireEvent.change(screen.getByLabelText('계약일'), { target: { value: '' } })
     expect(button).toBeDisabled()
+    expect(screen.getByText('계약일을 입력하면 버튼이 켜져요')).toBeInTheDocument()
+  })
+
+  it('빠진 항목 안내의 을/를을 마지막 낱말 받침에 맞춘다', async () => {
+    setup()
+    expect(screen.getByText('주소·보증금·월세·계약일을 입력하면 버튼이 켜져요')).toBeInTheDocument()
+    await fillRequired()
+    await userEvent.clear(screen.getByLabelText('월세 (원)'))
+    expect(screen.getByText('월세를 입력하면 버튼이 켜져요')).toBeInTheDocument()
+    expect(screen.queryByText(/\(를\)/)).not.toBeInTheDocument()
   })
 
   it('다른 임차인 보증금 빈칸은 null, 0은 0으로 보내고 모름은 null 그대로 보낸다', async () => {

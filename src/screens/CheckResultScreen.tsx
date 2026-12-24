@@ -19,11 +19,28 @@ import {
   INFO_IDS,
   ITEM_LABEL,
   PUBLIC_LINKS,
-  REGISTRY_IDS,
   formatInfoValue,
+  registryIssue,
+  type RegistryIssue,
 } from '../data/checklist'
 import { monthDay, readWon } from '../lib/money'
 import './CheckResultScreen.css'
+
+/** 등기부 항목을 확인하지 못한 이유별 안내. 읽었는데 호수만 다른 경우를 '읽지 못함'으로 말하지 않는다 */
+const ISSUE_COPY: Record<RegistryIssue, { title: string; body: string }> = {
+  mismatch: {
+    title: '입력한 동·호와 등기부가 달라요',
+    body: '등기부는 읽었지만 표제부의 동·층·호가 입력한 주소와 달라요. 동·호를 잘못 입력했다면 주소를 고치고, 다른 호실의 등기부였다면 맞는 등기부를 다시 올려 주세요.',
+  },
+  unmatched: {
+    title: '등기부와 주소를 맞춰 보지 못했어요',
+    body: '등기부는 읽었지만 동·호를 대조하지 못했어요. 주소에 동·호를 정확히 적었는지, 등기부 표제부에 호수가 있는지 확인해 주세요.',
+  },
+  unreadable: {
+    title: '등기부를 읽지 못했어요',
+    body: '등기부에서 글자를 선택할 수 있는지, 주소와 동·호가 맞는지 확인해 주세요.',
+  },
+}
 
 type Props = {
   checkId: string
@@ -192,9 +209,8 @@ export function CheckResultScreen({
   const failed = checked - passed
   const byId = new Map<string, CheckItem>(result.items.map((i) => [i.id, i]))
   // 이전 세션의 내역에는 제출 여부가 없다. 열람일과 등기 항목 판독 흔적도 확인한다.
-  const unreadable = result.items.some(
-    (item) => REGISTRY_IDS.has(item.id) && item.status === 'unreadable',
-  )
+  const issue = registryIssue(result.items)
+  const unreadable = issue !== null
   const detailed = submitted || !!result.registry_viewed_on || unreadable
   const noGrade = result.grade == null
   const canUpload = input && (detailed || submitted === false)
@@ -256,8 +272,8 @@ export function CheckResultScreen({
           <section className="cres__upsell" aria-labelledby="cres-upsell">
             <h3 id="cres-upsell" className="t-title-2">
               {detailed
-                ? unreadable
-                  ? '등기부를 읽지 못했어요'
+                ? issue
+                  ? ISSUE_COPY[issue].title
                   : '등기부 항목을 확인하지 못했어요'
                 : canUpload
                   ? '등기부로 더 확인할 수 있어요'
@@ -265,7 +281,9 @@ export function CheckResultScreen({
             </h3>
             <p className="t-body-2 cres__secondary">
               {detailed
-                ? '등기부에서 글자를 선택할 수 있는지, 주소와 동·호가 맞는지 확인해 주세요.'
+                ? issue
+                  ? ISSUE_COPY[issue].body
+                  : '등기부에서 글자를 선택할 수 있는지, 주소와 동·호가 맞는지 확인해 주세요.'
                 : '등기부로 앞선 담보·권리 제한 등기·최근 소유권 이전을 확인해요. 읽지 못한 항목은 확인 건수에서 빠져요.'}
               {!canUpload && ' 주소와 계약 조건을 다시 입력한 뒤 등기부를 올려 주세요.'}
             </p>
