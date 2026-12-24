@@ -1,8 +1,9 @@
-/** 숫자만 남긴다. 빈칸이면 null (0과 구분한다) */
+/** 입력 전체가 원 단위 정수일 때만 변환한다. 빈칸과 형식 오류는 호출부에서 구별한다. */
 export function parseWon(text: string): number | null {
-  const digits = text.replace(/[^\d]/g, '')
-  if (digits === '') return null
-  return Number(digits)
+  const value = text.trim()
+  if (!/^(?:\d+|[1-9]\d{0,2}(?:,\d{3})+)$/.test(value)) return null
+  const won = Number(value.replaceAll(',', ''))
+  return Number.isSafeInteger(won) ? won : null
 }
 
 /** 100000000 → "100,000,000" */
@@ -14,8 +15,11 @@ export function readWon(n: number): string {
   const eok = Math.floor(n / 100_000_000)
   const man = Math.floor((n % 100_000_000) / 10_000)
   const won = n % 10_000
-  if (eok === 0 && man === 0) return `${formatNumber(won)}원`
-  const parts = [eok && `${formatNumber(eok)}억`, man && `${formatNumber(man)}만`].filter(Boolean)
+  const parts = [
+    eok && `${formatNumber(eok)}억`,
+    man && `${formatNumber(man)}만`,
+    won && formatNumber(won),
+  ].filter(Boolean)
   return `${parts.join(' ')}원`
 }
 
@@ -24,7 +28,9 @@ export function isFullDate(text: string): boolean {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text)
   if (!match) return false
   const [y, m, d] = [Number(match[1]), Number(match[2]), Number(match[3])]
-  const date = new Date(Date.UTC(y, m - 1, d))
+  if (y === 0) return false
+  const date = new Date(0)
+  date.setUTCFullYear(y, m - 1, d)
   return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d
 }
 
