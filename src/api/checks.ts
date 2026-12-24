@@ -1,11 +1,13 @@
 import { sha256 } from '@noble/hashes/sha256'
+import { checkSession } from './checkSession'
+export { loadCheckInput, saveCheckInput, isDetailedCheck } from './checkSession'
 import { ApiError, request } from './client'
 
 /**
  * 보증금 확인(체크리스트) API.
  * - 프론트 연동: harness docs/api.md "등기부 확인 API" (harness #7, backend #30)
  * - 결과 형식: harness docs/check.md v0.3 (법령·판례 근거는 harness #11)
- * 명세가 머지 전이라 기본은 목 응답으로 동작한다. 실제 서버는 VITE_USE_MOCK_CHECKS=false.
+ * 인증·동의·체크리스트의 실행 환경이 일치할 때만 접수한다.
  */
 
 export type UserCheckKey =
@@ -72,7 +74,7 @@ export type Grade = '확인 양호' | '주의' | '확인 필요'
 export type CheckResult = {
   items: CheckItem[]
   score: { checked: number; passed: number; missing: number }
-  /** 등기부 항목을 하나도 확인하지 못하면 null (1단계) */
+  /** 등기부 세 항목을 모두 확인하지 못하면 상세 확인도 null */
   grade: Grade | null
   notice: string
   registry_viewed_on?: string | null
@@ -103,7 +105,29 @@ export class CheckError extends Error {
   }
 }
 
-const useMock = import.meta.env.VITE_USE_MOCK_CHECKS !== 'false'
+export function resolveCheckMode(
+  env: Pick<
+    ImportMetaEnv,
+    'DEV' | 'VITE_USE_MOCK_CHECKS' | 'VITE_USE_MOCK_API' | 'VITE_USE_MOCK_CONTRACTS'
+  >,
+) {
+  const {
+    DEV,
+    VITE_USE_MOCK_CHECKS: checks,
+    VITE_USE_MOCK_API: auth = 'true',
+    VITE_USE_MOCK_CONTRACTS: consent = 'true',
+  } = env
+  if (checks === 'false' && auth === 'false' && consent === 'false') return 'live'
+  if (DEV && checks === 'true' && auth === 'true' && consent === 'true') return 'mock'
+  return 'disabled'
+}
+
+export const checkMode = resolveCheckMode(import.meta.env)
+function isMockCheck() {
+  if (checkMode === 'disabled')
+    throw new CheckError('NOT_CONFIGURED', '체크리스트 연결을 준비하고 있어요.')
+  return checkMode === 'mock'
+}
 
 /** 3초마다 결과를 다시 물어본다 */
 export const CHECK_POLL_MS = 3000
@@ -119,23 +143,34 @@ const MESSAGES: Record<number, string> = {
 }
 
 function toCheckError(e: unknown, fallback: string): unknown {
-  if (!(e instanceof ApiError)) return e
+  if (e instanceof CheckError) return e
+  if (!(e instanceof ApiError)) return new CheckError('NETWORK', fallback)
+  const messages: Record<string, string> = {
+    CONSENT_VERSION_CHANGED: '동의 내용이 바뀌었어요. 최신 내용을 확인하고 다시 동의해 주세요.',
+    CONSENT_REQUIRED: '등기부 처리 동의를 다시 확인해 주세요.',
+    UPLOAD_EXPIRED: '전송 기한이 지났어요. 상세 확인을 다시 눌러 사본을 올려 주세요.',
+    UPLOAD_ALREADY_USED: '이미 사용한 사본이에요. 내 확인 내역부터 확인해 주세요.',
+    UPLOAD_MISMATCH: '전송한 사본이 일치하지 않아요. PDF를 다시 골라 주세요.',
+  }
   const code =
     e.status === 401
       ? 'UNAUTHORIZED'
       : e.status === 404
         ? 'CHECK_NOT_FOUND'
         : (e.code ?? `HTTP_${e.status}`)
-  return new CheckError(code, MESSAGES[e.status] ?? fallback, e.status)
+  return new CheckError(code, messages[code] ?? MESSAGES[e.status] ?? fallback, e.status)
 }
 
 const auth = (accessToken: string) => ({ Authorization: `Bearer ${accessToken}` })
 
 /** 응답이 공통 형식({ success, data })으로 감싸져 와도 풀어서 쓴다 (명세 확정 전) */
 function unwrap<T>(body: T | { success: boolean; data: T }): T {
-  return body && typeof body === 'object' && 'success' in body && 'data' in body
-    ? body.data
-    : (body as T)
+  if (body && typeof body === 'object' && 'success' in body) {
+    if (!body.success || !('data' in body) || !body.data)
+      throw new CheckError('INVALID_RESPONSE', '서버 응답을 확인할 수 없어요. 다시 시도해 주세요.')
+    return body.data
+  }
+  return body as T
 }
 
 function toRequestBody(input: CheckInput, uploadId: string | null) {
@@ -156,15 +191,18 @@ export async function createCheck(
   accessToken: string,
   uploadId: string | null = null,
 ): Promise<{ checkId: string; status: CheckStatus }> {
-  if (useMock) return mockCreate(input, uploadId)
+  if (isMockCheck()) return mockCreate(input, uploadId)
   try {
-    return unwrap(
+    const receipt = unwrap(
       await request<{ checkId: string; status: CheckStatus }>('/v1/checks', {
         method: 'POST',
         headers: { ...auth(accessToken), 'Content-Type': 'application/json' },
         body: JSON.stringify(toRequestBody(input, uploadId)),
       }),
     )
+    if (!receipt?.checkId || !['PROCESSING', 'COMPLETED', 'FAILED'].includes(receipt.status))
+      throw new CheckError('INVALID_RECEIPT', '접수 결과를 확인하지 못했어요. 다시 시도해 주세요.')
+    return receipt
   } catch (e) {
     throw toCheckError(e, '확인을 접수하지 못했어요. 잠시 후 다시 시도해 주세요.')
   }
@@ -172,7 +210,7 @@ export async function createCheck(
 
 /** GET /v1/checks/{checkId} */
 export async function getCheck(checkId: string, accessToken: string): Promise<Check> {
-  if (useMock) return mockGet(checkId)
+  if (isMockCheck()) return mockGet(checkId)
   try {
     return unwrap(
       await request<Check>(`/v1/checks/${encodeURIComponent(checkId)}`, {
@@ -186,7 +224,7 @@ export async function getCheck(checkId: string, accessToken: string): Promise<Ch
 
 /** GET /v1/checks?page=&size= 본인 기록 최신순 */
 export async function listChecks(accessToken: string, page = 0, size = 20): Promise<CheckPage> {
-  if (useMock) return mockList(page, size)
+  if (isMockCheck()) return mockList(page, size)
   try {
     return unwrap(
       await request<CheckPage>(`/v1/checks?page=${page}&size=${size}`, {
@@ -211,17 +249,24 @@ export async function uploadRegistry(
   consentDocumentId: string,
   accessToken: string,
 ): Promise<string> {
+  if (!consentDocumentId.trim())
+    throw new CheckError('CONSENT_REQUIRED', '등기부 처리 동의를 다시 확인해 주세요.')
   if (file.type !== 'application/pdf')
     throw new CheckError('INVALID_FILE_TYPE', 'PDF 파일만 올릴 수 있어요.')
   if (file.size === 0 || file.size > MAX_REGISTRY_BYTES)
     throw new CheckError('FILE_TOO_LARGE', '20MB 이하 PDF를 올려 주세요.')
-  if (useMock) {
+  if (isMockCheck()) {
     await new Promise((r) => setTimeout(r, 600))
     return crypto.randomUUID()
+  }
+  const owner = checkSession()
+  function assertActive() {
+    if (owner !== checkSession()) throw new CheckError('SESSION_CHANGED', '로그인이 변경됐어요.')
   }
   let grant: UploadGrant
   try {
     const checksum = sha256(new Uint8Array(await file.arrayBuffer()))
+    assertActive()
     grant = unwrap(
       await request<UploadGrant>('/v1/uploads?purpose=registry', {
         method: 'POST',
@@ -239,49 +284,68 @@ export async function uploadRegistry(
   } catch (e) {
     throw toCheckError(e, '등기부를 올리지 못했어요. 다시 시도해 주세요.')
   }
+  assertActive()
+  if (!grant?.uploadId || !grant.uploadUrl || !grant.fields)
+    throw new CheckError('INVALID_GRANT', '업로드 정보를 확인하지 못했어요. 다시 시도해 주세요.')
   const form = new FormData()
   for (const [name, value] of Object.entries(grant.fields)) form.append(name, value)
   form.append('file', file)
   // S3 에는 앱 토큰을 보내지 않는다
-  const res = await fetch(grant.uploadUrl, { method: 'POST', body: form, credentials: 'omit' })
-  if (!res.ok)
+  const res = await fetch(grant.uploadUrl, {
+    method: 'POST',
+    body: form,
+    credentials: 'omit',
+  }).catch(() => null)
+  if (!res?.ok)
     throw new CheckError('UPLOAD_FAILED', '등기부를 올리지 못했어요. 다시 시도해 주세요.')
   return grant.uploadId
 }
 
-// ── 입력값 보관 ─────────────────────────────────────────────
-// 결과 응답에 주소가 없어서, 이 브라우저 탭에서 입력한 값을 checkId 별로 들고 있는다.
-const INPUT_KEY = 'jipsa.checkInputs'
-
-function readInputs(): Record<string, CheckInput> {
+/** 전송 성공 후 접수 응답만 끊기면 이전 uploadId로 기존 접수를 찾는다. */
+export async function submitRegistryCheck(
+  input: CheckInput,
+  file: File,
+  consentId: string,
+  token: string,
+) {
+  const owner = checkSession()
+  const previous = owner.pending.get(file)
+  const body = JSON.stringify(toRequestBody(input, null))
+  const reuse = previous?.consentId === consentId && previous.body === body
+  const uploadId = reuse ? previous.uploadId : await uploadRegistry(file, consentId, token)
+  if (owner !== checkSession()) throw new CheckError('SESSION_CHANGED', '로그인이 변경됐어요.')
+  owner.pending.set(file, { body, consentId, uploadId })
   try {
-    return JSON.parse(sessionStorage.getItem(INPUT_KEY) ?? '{}') as Record<string, CheckInput>
-  } catch {
-    return {}
+    const receipt = await createCheck(input, token, uploadId)
+    owner.pending.delete(file)
+    return receipt
+  } catch (error) {
+    if (
+      error instanceof CheckError &&
+      error.status &&
+      [400, 401, 403, 404, 409, 413, 415, 422].includes(error.status)
+    ) {
+      owner.pending.delete(file)
+      throw error
+    }
+    if (error instanceof CheckError && error.status === 503) throw error
+    throw new CheckError(
+      'RECEIPT_UNKNOWN',
+      '접수 결과를 확인하지 못했어요. 상세 확인을 다시 누르면 올린 사본으로 접수를 확인해요.',
+    )
   }
 }
 
-export function saveCheckInput(checkId: string, input: CheckInput) {
-  sessionStorage.setItem(INPUT_KEY, JSON.stringify({ ...readInputs(), [checkId]: input }))
-}
-
-export function loadCheckInput(checkId: string): CheckInput | null {
-  return readInputs()[checkId] ?? null
-}
-
-// ── 목 응답 ─────────────────────────────────────────────────
-// 실제 서버처럼 접수 → 몇 초 뒤 완료로 바뀐다. 주소에 "실패"가 들어 있으면 실패로 끝난다.
-
-type MockCheck = { summary: CheckSummary; input: CheckInput; uploadId: string | null; at: number }
-const mockChecks: MockCheck[] = []
+// 모의 응답은 현재 로그인에서만 유지한다.
 export const MOCK_CHECK_MS = 2500
 
 /** 테스트용: 목 저장소를 비운다 */
 export function resetMockChecks() {
-  mockChecks.length = 0
+  checkSession().mockChecks.length = 0
 }
 
 async function mockCreate(input: CheckInput, uploadId: string | null) {
+  const { mockChecks } = checkSession()
   await new Promise((r) => setTimeout(r, 300))
   const checkId = crypto.randomUUID()
   mockChecks.unshift({
@@ -294,6 +358,7 @@ async function mockCreate(input: CheckInput, uploadId: string | null) {
 }
 
 async function mockGet(checkId: string): Promise<Check> {
+  const { mockChecks } = checkSession()
   await new Promise((r) => setTimeout(r, 150))
   const c = mockChecks.find((x) => x.summary.checkId === checkId)
   if (!c) throw new CheckError('CHECK_NOT_FOUND', '확인 결과를 찾을 수 없어요.', 404)
@@ -318,6 +383,7 @@ async function mockGet(checkId: string): Promise<Check> {
 }
 
 async function mockList(page: number, size: number): Promise<CheckPage> {
+  const { mockChecks } = checkSession()
   await new Promise((r) => setTimeout(r, 200))
   const all = mockChecks.map((c) => c.summary)
   return {
@@ -330,15 +396,6 @@ async function mockList(page: number, size: number): Promise<CheckPage> {
 
 const DISCLAIMER =
   '이 결과는 국토교통부, 주택도시보증공사(HUG) 등 공공기관 자료와 대법원 판례를 바탕으로 만든 확인 기준을 통과했는지 보여 주는 참고 정보입니다. 법률 자문이나 보증금 반환을 보장하지 않습니다. 계약 전 구체적인 판단은 대한법률구조공단(132), 전세피해지원센터 등 공공 상담기관이나 법률 전문가와 상담하세요.'
-
-const LAW = (law_name: string, article: string, title: string, text: string): LawRef => ({
-  law_name,
-  article,
-  title,
-  text,
-  effective_date: null,
-  url: null,
-})
 
 /** 가상 테스트 물건 결과 (ai tests/fixtures 형식). 주소·금액은 가상이다 */
 export function mockResult(input: CheckInput, withRegistry: boolean): CheckResult {
@@ -353,7 +410,7 @@ export function mockResult(input: CheckInput, withRegistry: boolean): CheckResul
       passed: true,
       evidence: '을구에 근저당 기록 없음',
       source: '등기사항전부증명서',
-      law_refs: [LAW('주택임대차보호법', '제3조의2', '보증금의 회수', '(가상 예시 조문 본문)')],
+      law_refs: [],
       precedents: [],
     }),
     registry({
@@ -371,8 +428,8 @@ export function mockResult(input: CheckInput, withRegistry: boolean): CheckResul
       passed: false,
       evidence: '갑구 3번 소유권 이전 2026-10-15 접수',
       source: '등기사항전부증명서',
-      law_refs: [LAW('주택임대차보호법', '제3조', '대항력 등', '(가상 예시 조문 본문)')],
-      precedents: ['20XX다00000'],
+      law_refs: [],
+      precedents: [],
     }),
     {
       id: 'illegal_building',
@@ -380,7 +437,7 @@ export function mockResult(input: CheckInput, withRegistry: boolean): CheckResul
       passed: true,
       evidence: '위반건축물 표시 없음, 용도 다세대주택',
       source: '건축물대장',
-      law_refs: [LAW('건축법', '제79조', '위반 건축물 등에 대한 조치 등', '(가상 예시 조문 본문)')],
+      law_refs: [],
       precedents: [],
     },
     {
@@ -397,10 +454,10 @@ export function mockResult(input: CheckInput, withRegistry: boolean): CheckResul
     {
       id: 'guarantee_insurance',
       status: 'checked',
-      passed: true,
-      value: 0.91,
-      threshold: 1.26,
-      evidence: '보증금 1억 원, 공시가격 1억 1,000만 원',
+      passed: input.deposit <= 120_000_000,
+      value: input.deposit,
+      threshold: 120_000_000,
+      evidence: '가상 예시 한도 1억 2천만 원과 입력한 보증금을 비교했어요.',
       source: 'HUG 전세보증금반환보증 가입 요건',
       law_refs: [],
       precedents: [],
@@ -424,7 +481,10 @@ export function mockResult(input: CheckInput, withRegistry: boolean): CheckResul
             id,
             status: 'checked',
             passed: v,
-            evidence: `사용자가 '${v ? '예' : '아니요'}'로 표시`,
+            evidence:
+              id === 'landlord_hug_list'
+                ? `HUG 조회에서 보증사고 이력이 ${v ? '없음' : '있음'}을 직접 확인`
+                : `사용자가 '${v ? '예' : '아니요'}'로 표시`,
             source: '사용자 직접 확인',
           }
     }),
@@ -454,7 +514,7 @@ export function mockResult(input: CheckInput, withRegistry: boolean): CheckResul
   const rate = checked.length ? passed / checked.length : 0
   const grade: Grade | null = !withRegistry
     ? null
-    : checked.length < 6 || rate < 0.7
+    : input.userChecks.landlord_hug_list === false || checked.length < 6 || rate < 0.7
       ? '확인 필요'
       : rate === 1
         ? '확인 양호'
