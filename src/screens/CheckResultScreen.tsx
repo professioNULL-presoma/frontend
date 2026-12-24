@@ -28,7 +28,7 @@ import './CheckResultScreen.css'
 type Props = {
   checkId: string
   accessToken: string
-  /** 이 탭에서 입력한 값. 결과 응답에 주소가 없어서 화면이 들고 온다 */
+  /** 현재 세션에서만 보증금·계약일 표시와 재접수에 사용한다. */
   input: CheckInput | null
   onBack: () => void
   /** 기본 확인 후 등기부 제출 또는 상세 확인 실패 후 재제출 */
@@ -40,9 +40,9 @@ type Props = {
 
 type State =
   | { kind: 'loading' }
-  | { kind: 'processing' }
-  | { kind: 'completed'; result: CheckResult }
-  | { kind: 'failed' }
+  | { kind: 'processing'; address: string }
+  | { kind: 'completed'; result: CheckResult; address: string }
+  | { kind: 'failed'; address: string }
   | { kind: 'error'; message: string }
 
 /** 08-1 체크리스트 결과 · 확인 중 · 실패 (docs/design-harness.md 5-4) */
@@ -74,6 +74,7 @@ export function CheckResultScreen({
         if (cancelled) return
         if (check.checkId !== checkId)
           return setState({ kind: 'error', message: '확인 결과를 불러오지 못했어요.' })
+        const address = typeof check.address === 'string' ? check.address.trim() : ''
         if (
           check.status === 'COMPLETED' &&
           check.result?.score &&
@@ -83,11 +84,15 @@ export function CheckResultScreen({
           check.result.disclaimer.trim() &&
           Array.isArray(check.result.items)
         )
-          return setState({ kind: 'completed', result: check.result })
-        if (check.status === 'FAILED') return setState({ kind: 'failed' })
+          return setState({
+            kind: 'completed',
+            result: check.result,
+            address,
+          })
+        if (check.status === 'FAILED') return setState({ kind: 'failed', address })
         if (check.status !== 'PROCESSING')
           return setState({ kind: 'error', message: '확인 결과를 불러오지 못했어요.' })
-        setState({ kind: 'processing' })
+        setState({ kind: 'processing', address })
         timer = setTimeout(() => void poll(), CHECK_POLL_MS)
       } catch (e) {
         if (cancelled) return
@@ -119,6 +124,9 @@ export function CheckResultScreen({
           <h2 className="t-title-1">
             {state.kind === 'loading' ? '결과를 불러오고 있어요' : '공공 데이터를 확인하고 있어요'}
           </h2>
+          {state.kind === 'processing' && state.address && (
+            <p className="t-body-2">{state.address}</p>
+          )}
           {state.kind === 'processing' && (
             <p className="t-body-2 cres__muted">
               등기부를 올렸다면 30초 정도 걸려요.
@@ -142,6 +150,7 @@ export function CheckResultScreen({
             <Icon name="warn" size={32} />
           </span>
           <h2 className="t-title-1">확인을 마치지 못했어요</h2>
+          {state.address && <p className="t-body-2">{state.address}</p>}
           <p className="t-body-2 cres__muted">
             잠시 후 다시 시도해 주세요.
             <br />
@@ -178,6 +187,7 @@ export function CheckResultScreen({
   }
 
   const { result } = state
+  const address = state.address || input?.address
   const { checked, passed, missing } = result.score
   const failed = checked - passed
   const byId = new Map<string, CheckItem>(result.items.map((i) => [i.id, i]))
@@ -201,10 +211,15 @@ export function CheckResultScreen({
       <TopBar title="체크리스트 결과" onBack={onBack} />
       <div className="cres__body">
         <section className="cres__summary" aria-labelledby="cres-title">
-          {input && (
+          {address && (
             <p className="t-body-3 cres__muted">
-              {input.address} · 보증금 {readWon(input.deposit)} · 계약일{' '}
-              {monthDay(input.contractDate)}
+              {address}
+              {input && (
+                <>
+                  {' '}
+                  · 보증금 {readWon(input.deposit)} · 계약일 {monthDay(input.contractDate)}
+                </>
+              )}
             </p>
           )}
           {result.grade && (

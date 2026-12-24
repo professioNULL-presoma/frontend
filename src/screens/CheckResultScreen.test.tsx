@@ -292,6 +292,31 @@ describe('CheckResultScreen', () => {
     expect(within(info).getByText('가상 조문')).toBeInTheDocument()
   })
 
+  it.each(['PROCESSING', 'FAILED'] as const)(
+    '%s 화면은 현재 계정의 응답 주소만 표시한다',
+    async (status) => {
+      const address = '가상시 예시로 1 101동 0101호'
+      const response = {
+        checkId: 'c1',
+        status,
+        result: null,
+        failure: status === 'FAILED' ? { code: 'CHECK_FAILED', message: 'raw' } : null,
+      }
+      vi.spyOn(api, 'getCheck')
+        .mockResolvedValueOnce({ ...response, address })
+        .mockResolvedValue({ ...response, address: null })
+      const p = props()
+      const { rerender } = render(<CheckResultScreen {...p} input={null} />)
+      expect(await screen.findByText(address)).toBeInTheDocument()
+      rerender(<CheckResultScreen {...p} accessToken="next" />)
+      expect(screen.queryByText(address)).not.toBeInTheDocument()
+      await screen.findByText(
+        status === 'FAILED' ? '확인을 마치지 못했어요' : '공공 데이터를 확인하고 있어요',
+      )
+      expect(screen.queryByText(input.address)).not.toBeInTheDocument()
+    },
+  )
+
   it('실패하면 다시 확인하기를 보여 준다', async () => {
     vi.spyOn(api, 'getCheck').mockResolvedValue({
       checkId: 'c1',
@@ -313,6 +338,16 @@ describe('CheckResultScreen', () => {
     const p = props()
     render(<CheckResultScreen {...p} />)
     await vi.waitFor(() => expect(p.onUnauthorized).toHaveBeenCalled())
+  })
+
+  it('재로그인 뒤에는 서버에 저장한 동·호만 표시하고 계약 조건을 다시 입력받는다', async () => {
+    const address = '가상시 예시로 1 101동 0101호'
+    vi.spyOn(api, 'getCheck').mockResolvedValue({ ...completed(false), address })
+    render(<CheckResultScreen {...props()} input={null} />)
+    expect(await screen.findByText(address)).toBeInTheDocument()
+    expect(screen.queryByText(/· 보증금/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '계약 조건 다시 입력하기' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '등기부로 상세 확인하기' })).not.toBeInTheDocument()
   })
 
   it('없는 결과면 찾을 수 없다고 알린다', async () => {

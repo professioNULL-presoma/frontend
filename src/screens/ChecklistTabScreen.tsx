@@ -159,8 +159,10 @@ export function ChecklistTabScreen({
             <>
               <ul className="cltab__list" aria-labelledby="cltab-history">
                 {history.items.map((c) => {
-                  // 응답에 주소가 없어서 이 브라우저에서 입력한 값이 있을 때만 주소를 보여 준다
-                  const address = loadCheckInput(c.checkId)?.address ?? '체크리스트 확인'
+                  // 이전 기록과 구버전 서버는 이 세션에서 접수한 같은 건만 보완한다.
+                  const saved = typeof c.address === 'string' ? c.address.trim() : ''
+                  const address =
+                    saved || loadCheckInput(c.checkId)?.address?.trim() || '체크리스트 확인'
                   const s = STATUS[c.status]
                   return (
                     <li key={c.checkId}>
