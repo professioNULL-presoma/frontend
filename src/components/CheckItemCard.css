@@ -1,0 +1,105 @@
+.check-item {
+  display: flex;
+  overflow-wrap: anywhere;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: var(--space-4) var(--space-5);
+}
+.check-item + .check-item {
+  border-top: 1px solid var(--color-grey-100);
+}
+.check-item__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+}
+.check-item__head h4 {
+  margin: 0;
+}
+.check-item__value {
+  max-width: 100%;
+  color: var(--color-grey-800);
+}
+.check-item__value--fail {
+  color: var(--color-red-text);
+}
+.check-item__evidence {
+  color: var(--color-grey-800);
+}
+.check-item__source {
+  color: var(--color-grey-600);
+}
+.legal {
+  width: 100%;
+  margin-top: var(--space-1);
+  border-radius: var(--radius-m);
+  background: var(--color-grey-50);
+}
+.legal__toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 var(--space-3);
+  border: 0;
+  background: none;
+  color: var(--color-grey-700);
+  cursor: pointer;
+}
+.legal__toggle[aria-expanded='true'] .legal__chevron {
+  transform: rotate(180deg);
+}
+.legal__toggle:focus-visible {
+  outline: 2px solid var(--color-blue-500);
+  outline-offset: -2px;
+  border-radius: var(--radius-m);
+}
+.legal__panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 0 var(--space-3) var(--space-3);
+}
+.legal__law {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.legal__text {
+  color: var(--color-grey-700);
+  white-space: pre-line;
+}
+.legal__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--color-blue-600);
+}
+.legal__cases {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.legal__cases li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.legal__ref {
+  padding: 1px 6px;
+  border: 1px solid var(--color-grey-200);
+  border-radius: 6px;
+  background: var(--color-white);
+  color: var(--color-grey-600);
+}
+.legal__note {
+  color: var(--color-grey-600);
+}

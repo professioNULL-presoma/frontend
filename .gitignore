@@ -16,3 +16,6 @@ summary/
 # OS·로그
 .DS_Store
 *.log
+
+# 발표 자료 (로컬 전용)
+docs/피피티_슬라이드_등대.png

@@ -1,0 +1,36 @@
+.tab-layout {
+  display: flex;
+  flex-direction: column;
+  /* 화면 높이에 딱 맞춰서, 위(로고)와 아래(탭바)는 고정하고 본문 안에서만 스크롤한다 */
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--color-white);
+}
+@media (min-width: 1024px) {
+  .tab-layout {
+    /* AppShell 폰 틀: max-height calc(100dvh - 112px) 에서 테두리 2px 를 뺀 높이 */
+    height: calc(100dvh - 114px);
+  }
+}
+.tab-layout__top {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 56px;
+  padding: 0 var(--space-6);
+}
+.tab-layout__brand {
+  display: flex;
+  margin: 0;
+}
+.tab-layout__brand img {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+}
+.tab-layout__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}

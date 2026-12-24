@@ -90,16 +90,32 @@ describe('getContractStatus (mock)', () => {
 })
 
 describe('uploadContract (API)', () => {
+  const signedFields = (id: string) => ({ key: id, policy: 'signed-policy' })
+
   const grant = (id: string) =>
     Response.json(
       {
         uploadId: id,
         uploadUrl: `https://s3.example/${id}?signature=test`,
         objectUrl: `https://s3.example/${id}`,
-        headers: { 'If-None-Match': '*' },
+        fields: signedFields(id),
       },
       { status: 201 },
     )
+
+  const expectS3Post = (call: Parameters<typeof fetch> | undefined, id: string, file: File) => {
+    const [url, options] = call ?? []
+    expect(url).toBe(`https://s3.example/${id}?signature=test`)
+    expect(options).toEqual({
+      method: 'POST',
+      body: expect.any(FormData),
+      credentials: 'omit',
+    })
+    expect(Array.from((options?.body as FormData).entries())).toEqual([
+      ...Object.entries(signedFields(id)),
+      ['file', file],
+    ])
+  }
 
   const loadApi = async (mode = 'production') => {
     vi.resetModules()
@@ -136,107 +152,66 @@ describe('uploadContract (API)', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('sends the selected synthetic file in upload demo mode', async () => {
+  it('never sends an original even in the old upload-demo build', async () => {
     const selected = new File(['synthetic demo'], 'demo.pdf', { type: 'application/pdf' })
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(grant('demo'))
-      .mockResolvedValueOnce(new Response(null, { status: 200 }))
-      .mockResolvedValueOnce(Response.json({ contractId: 'demo-contract' }, { status: 201 }))
+    const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
     const api = await loadApi('upload-demo')
-
-    const draft = await api.prepareContractUpload([selected], consentDocumentId)
-    await expect(api.uploadContract(draft, 't')).resolves.toEqual({ contractId: 'demo-contract' })
-    expect(fetchMock).toHaveBeenNthCalledWith(
-      1,
-      '/api/v1/uploads',
-      expect.objectContaining({
-        body: JSON.stringify({
-          displayName: selected.name,
-          fileType: selected.type,
-          fileSizeBytes: selected.size,
-          consentDocumentId,
-          agreed: true,
-        }),
-      }),
-    )
-    expect(fetchMock).toHaveBeenNthCalledWith(
-      2,
-      'https://s3.example/demo?signature=test',
-      expect.objectContaining({
-        method: 'PUT',
-        body: selected,
-      }),
-    )
-    expect(fetchMock).toHaveBeenNthCalledWith(
-      3,
-      '/api/v1/contracts',
-      expect.objectContaining({ method: 'POST' }),
-    )
+    await expect(api.prepareContractUpload([selected], consentDocumentId)).rejects.toMatchObject({
+      code: 'MASKING_UNAVAILABLE',
+    })
+    await expect(
+      api.prepareContractUpload([selected], consentDocumentId, async () => [selected]),
+    ).rejects.toMatchObject({
+      code: 'MASKING_FAILED',
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('signs and sends only masked files and retries the unfinished file in order', async () => {
+  it('signs only the merged copy and retries a failed transfer without sending the photos', async () => {
     const originals = [file('image/jpeg'), file('image/png')]
-    const first = new File(['first masked page'], 'masked-first.png', { type: 'image/png' })
-    const second = new File(['second masked page'], 'masked-second.png', { type: 'image/png' })
+    const copy = new File(['first masked page'], 'masked-document.pdf', { type: 'application/pdf' })
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(grant('one'))
-      .mockResolvedValueOnce(new Response(null, { status: 200 }))
-      .mockResolvedValueOnce(grant('failed'))
       .mockResolvedValueOnce(new Response(null, { status: 403 }))
       .mockResolvedValueOnce(grant('two'))
-      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, { status: 201 }))
       .mockResolvedValueOnce(Response.json({ contractId: 'contract' }, { status: 201 }))
     vi.stubGlobal('fetch', fetchMock)
     const api = await loadApi()
-    const draft = await api.prepareContractUpload(originals, consentDocumentId, async () => [
-      first,
-      second,
-    ])
-
+    await expect(
+      api.prepareContractUpload(originals, consentDocumentId, maskFixture),
+    ).rejects.toMatchObject({ code: 'MASKING_FAILED' })
+    const draft = await api.prepareContractUpload(originals, consentDocumentId, async () => [copy])
     await expect(api.uploadContract(draft, 't')).rejects.toMatchObject({ code: 'UPLOAD_FAILED' })
-    expect(fetchMock).toHaveBeenCalledTimes(4)
     await expect(api.uploadContract(draft, 't')).resolves.toEqual({ contractId: 'contract' })
+    expect(fetchMock).toHaveBeenCalledTimes(5)
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
       '/api/v1/uploads',
       expect.objectContaining({
         method: 'POST',
-        headers: expect.objectContaining({ Authorization: 'Bearer t' }),
         body: JSON.stringify({
-          displayName: first.name,
-          fileType: first.type,
-          fileSizeBytes: first.size,
+          displayName: copy.name,
+          fileType: copy.type,
+          fileSizeBytes: copy.size,
           consentDocumentId,
           agreed: true,
+          checksumSha256: 'xZ5uyXdCBdbggiuTxlgqLTiV0TkdEOY/ufYPcewMNdk=',
         }),
       }),
     )
-    expect(fetchMock).toHaveBeenNthCalledWith(2, 'https://s3.example/one?signature=test', {
-      method: 'PUT',
-      headers: { 'If-None-Match': '*' },
-      body: first,
-      credentials: 'omit',
-    })
-    expect(fetchMock).toHaveBeenNthCalledWith(6, 'https://s3.example/two?signature=test', {
-      method: 'PUT',
-      headers: { 'If-None-Match': '*' },
-      body: second,
-      credentials: 'omit',
-    })
+    expectS3Post(fetchMock.mock.calls[1], 'one', copy)
+    expectS3Post(fetchMock.mock.calls[3], 'two', copy)
     expect(fetchMock).toHaveBeenNthCalledWith(
-      7,
+      5,
       '/api/v1/contracts',
       expect.objectContaining({
         method: 'POST',
         body: JSON.stringify({
           title: '원룸 계약서',
-          files: [
-            { uploadId: 'one', objectUrl: 'https://s3.example/one', uploadOrder: 1 },
-            { uploadId: 'two', objectUrl: 'https://s3.example/two', uploadOrder: 2 },
-          ],
+          files: [{ uploadId: 'two', objectUrl: 'https://s3.example/two', uploadOrder: 1 }],
           consentDocumentIds: [consentDocumentId],
         }),
       }),
@@ -247,7 +222,7 @@ describe('uploadContract (API)', () => {
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(grant('one'))
-      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, { status: 201 }))
       .mockRejectedValueOnce(new TypeError('connection lost'))
       .mockResolvedValueOnce(
         Response.json({ code: 'UPLOAD_EXPIRED', message: '만료', details: [] }, { status: 409 }),

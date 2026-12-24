@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useEffectEvent } from 'react'
 import { getConsentDocument, type ConsentDocument } from '../api/consents'
 import { ApiError } from '../api/client'
 import { BottomSheet } from './BottomSheet'
@@ -13,6 +13,8 @@ type Props = {
   accessToken?: string
   onClose: () => void
   onLoginRequired?: () => void
+  /** 등기부 검토 중에는 인증 만료를 발견한 즉시 임시 사본과 입력을 비운다. */
+  onExpired?: () => void
   /** 넘기면 하단에 "동의하기" 버튼이 생긴다 */
   onAgree?: (doc: ConsentDocument) => void
   /** 동의 버튼 문구 (기본 "동의하기") */
@@ -30,11 +32,13 @@ export function TermsSheet({
   accessToken,
   onClose,
   onLoginRequired,
+  onExpired,
   onAgree,
   agreeLabel = '동의하기',
 }: Props) {
   const [state, setState] = useState<State>({ kind: 'loading' })
 
+  const expire = useEffectEvent(() => onExpired?.())
   useEffect(() => {
     if (!type) return
     let cancelled = false
@@ -47,6 +51,7 @@ export function TermsSheet({
         if (cancelled) return
         const unauthorized =
           type === 'CONTRACT_PROCESSING' && error instanceof ApiError && error.status === 401
+        if (unauthorized) expire()
         setState({ kind: unauthorized ? 'unauthorized' : 'error' })
       })
     return () => {

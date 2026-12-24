@@ -248,3 +248,18 @@
 .upload__error svg {
   flex: none;
 }
+.upload__notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-m);
+  background: var(--color-blue-50);
+  color: var(--color-grey-800);
+}
+.upload__notice svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--color-blue-500);
+}
