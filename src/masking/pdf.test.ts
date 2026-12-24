@@ -1,4 +1,4 @@
-import { OPS } from 'pdfjs-dist'
+import { OPS } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { describe, expect, it } from 'vitest'
 import { SCAN_AREA_RATIO, isScannedPage } from './pdf'
 

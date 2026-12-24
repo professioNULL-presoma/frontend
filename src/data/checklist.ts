@@ -105,6 +105,24 @@ export function itemState(item: CheckItem): ItemState {
   return item.passed ? 'pass' : 'fail'
 }
 
+export type RegistryIssue = 'mismatch' | 'unmatched' | 'unreadable'
+
+/**
+ * 등기부 항목이 unreadable 로 온 이유. 엔진은 따로 코드를 주지 않고
+ * evidence 를 "확인 필요. {사유}" 로 보낸다 (ai engine/check.py, engine/market/address.py).
+ * - mismatch: 읽었지만 입력한 동·층·호와 표제부가 다름 ("…다릅니다.")
+ * - unmatched: 읽었지만 동·호를 맞춰 보지 못함 ("…확인할 수 없습니다." 등)
+ * - unreadable: 등기부 자체를 읽지 못함
+ */
+export function registryIssue(items: readonly CheckItem[]): RegistryIssue | null {
+  const held = items.filter((i) => REGISTRY_IDS.has(i.id) && i.status === 'unreadable')
+  if (held.length === 0) return null
+  const reasons = held.map((i) => i.evidence?.trim() ?? '')
+  if (reasons.some((r) => r.startsWith('확인 필요.') && r.endsWith('다릅니다.'))) return 'mismatch'
+  if (reasons.some((r) => r.startsWith('확인 필요.') && !r.includes('읽지 못'))) return 'unmatched'
+  return 'unreadable'
+}
+
 /** 확인 못 한 항목의 이유. 엔진이 근거를 주면 그대로 쓴다 */
 export function unknownReason(item: CheckItem): string {
   if (item.evidence) return item.evidence
