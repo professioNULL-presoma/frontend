@@ -22,3 +22,21 @@
   background: var(--color-grey-100);
   color: var(--color-grey-500);
 }
+.my__withdraw {
+  align-self: center;
+  padding: var(--space-2);
+  border: 0;
+  background: none;
+  color: var(--color-grey-500);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.my__withdraw-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+.my__withdraw-form p {
+  margin: 0;
+  color: var(--color-grey-700);
+}
