@@ -33,6 +33,11 @@
 .cltab__history h3 {
   margin: 0;
 }
+.cltab__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
 .cltab__list {
   display: flex;
   flex-direction: column;
@@ -58,6 +63,7 @@
   outline-offset: -2px;
 }
 .cltab__text {
+  overflow-wrap: anywhere;
   display: flex;
   flex: 1;
   flex-direction: column;

@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import fontkit from '@pdf-lib/fontkit'
-import { PDFDocument, PDFString, StandardFonts, rgb } from 'pdf-lib'
+import { PDFDocument, PDFName, PDFString, StandardFonts, rgb } from 'pdf-lib'
 import { chromium } from 'playwright-core'
 import { build, preview } from 'vite'
 
@@ -155,8 +155,16 @@ async function koreanSheet() {
   return { pdf, sheet, fields, cell }
 }
 
-async function registryFile() {
-  const { pdf, cell } = await koreanSheet()
+async function registryFile(photo, scanned) {
+  const { pdf, sheet, cell } = await koreanSheet()
+  // 같은 화소 수의 이미지를 작은 QR·띠 크기 또는 본문을 덮는 두 조각으로 배치한다.
+  const image = await pdf.embedJpg(photo.buffer)
+  if (scanned) {
+    for (const y of [80, 400]) sheet.drawImage(image, { x: 30, y, width: 530, height: 320 })
+  } else {
+    sheet.drawImage(image, { x: 520, y: 770, width: 42, height: 42 })
+    sheet.drawImage(image, { x: 50, y: 30, width: 480, height: 7 })
+  }
   pdf.setTitle('SOURCE_MARKER')
   const lines = [
     '등기사항전부증명서',
@@ -267,12 +275,18 @@ async function checkTable(page, fields) {
   )
 }
 
-async function checkRegistry(page, button) {
+async function checkRegistry(page, button, photo) {
   // 스캔이 섞인 문서는 거절한다. 다시 선택할 때 이전 PDF가 함께 처리되면 안 된다.
   await button('등기부 항목 확인하기').click()
   await button('파일 다시 선택하기').click()
   await page.locator('.upload__thumb').waitFor({ state: 'detached' })
-  const file = await registryFile()
+  // 텍스트가 있는 쪽도 대부분이 스캔 이미지라면 전송할 수 없다.
+  await page.getByTestId('file-input').setInputFiles(await registryFile(photo, true))
+  await button('분석 시작하기').click()
+  await button('등기부 항목 확인하기').click()
+  await button('파일 다시 선택하기').click()
+  await page.locator('.upload__thumb').waitFor({ state: 'detached' })
+  const file = await registryFile(photo, false)
   await page.getByTestId('file-input').setInputFiles(file)
   await button('분석 시작하기').click()
   await button('등기부 항목 확인하기').click()
@@ -297,6 +311,7 @@ async function checkRegistry(page, button) {
   const doc = await PDFDocument.load(bytes)
   assert.equal(doc.getPageCount(), 1)
   assert.equal(doc.getTitle(), undefined)
+  assert.equal(doc.getPage(0).node.Resources().lookup(PDFName.of('XObject'))?.keys().length ?? 0, 0)
   await button('계약서 선택으로 돌아가기').click()
   await page.locator('.upload__thumb').waitFor({ state: 'detached' })
   assert.equal(await button('분석 시작하기').isEnabled(), false)
@@ -384,7 +399,7 @@ async function run(kind, width, height) {
     for (let i = 0; i < 2; i++) await button('확인').click()
     await button('분석 시작하기').click()
     if (kind === 'registry') {
-      await checkRegistry(page, button)
+      await checkRegistry(page, button, photo)
       assert.equal(grant, undefined)
       assert.equal(stored, undefined)
       assert.equal(registered, undefined)

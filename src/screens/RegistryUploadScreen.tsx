@@ -31,6 +31,7 @@ export function RegistryUploadScreen({
   onLoginRequired,
   onSubmit,
 }: Props) {
+  const submitting = useRef(false)
   const fileRef = useRef<HTMLInputElement>(null)
   /** 이 기기에서 등기 항목만 옮겨 담은 새 PDF. 원본은 올리지 않는다 */
   const [masked, setMasked] = useState<{ file: File; source: string } | null>(null)
@@ -62,6 +63,7 @@ export function RegistryUploadScreen({
     if (!file) return
     setError(null)
     setMasked(null)
+    setConsentId(null)
     if (file.type !== 'application/pdf') return setError('PDF 파일만 올릴 수 있어요.')
     if (file.size === 0 || file.size > MAX_REGISTRY_BYTES)
       return setError('20MB 이하 PDF를 올려 주세요.')
@@ -70,16 +72,25 @@ export function RegistryUploadScreen({
   }
 
   const submit = async () => {
-    if (!masked || !consentId || busy) return
+    if (!masked || !consentId || submitting.current) return
+    submitting.current = true
     setBusy(true)
     setError(null)
     try {
       await onSubmit(masked.file, consentId)
     } catch (e) {
-      // 동의 버전이 바뀌었으면 다시 동의를 받는다
-      if (e instanceof CheckError && e.status === 409) setConsentId(null)
-      setError(e instanceof Error && e.message ? e.message : '등기부를 올리지 못했어요.')
+      if (e instanceof CheckError) {
+        if (e.code.includes('CONSENT')) setConsentId(null)
+        if (['UPLOAD_MISMATCH', 'UPLOAD_ALREADY_USED'].includes(e.code) || e.status === 422) {
+          setMasked(null)
+          setConsentId(null)
+        }
+      }
+      setError(
+        e instanceof CheckError ? e.message : '등기부를 올리지 못했어요. 다시 시도해 주세요.',
+      )
     } finally {
+      submitting.current = false
       setBusy(false)
     }
   }
@@ -92,8 +103,8 @@ export function RegistryUploadScreen({
         <div className="regup__headline">
           <h2 className="t-h3">등기부를 올려 주세요</h2>
           <p className="t-body-2 regup__secondary">
-            앞서 입력한 내용으로 다시 확인해요. 앞선 담보·권리 제한 등기·최근 소유권 이전·선순위
-            채권 비율이 더해지고, 공공기관 기준 확인 결과(등급)가 나와요.
+            앞서 입력한 내용으로 다시 확인해요. 앞선 담보·권리 제한 등기·최근 소유권 이전 중 하나
+            이상을 확인할 수 있을 때만 등급을 보여 드려요.
           </p>
         </div>
 
@@ -171,6 +182,7 @@ export function RegistryUploadScreen({
             type="button"
             className="regup__terms"
             aria-label="등기부 처리 동의 내용 보기"
+            disabled={busy}
             onClick={() => setTermsOpen(true)}
           >
             <Icon name="chevronRight" size={20} strokeWidth={2} />
@@ -178,13 +190,8 @@ export function RegistryUploadScreen({
         </div>
       </div>
 
-      {error && (
-        <p className="regup__error t-body-2" role="alert">
-          <Icon name="warn" size={18} strokeWidth={2} />
-          {error}
-        </p>
-      )}
       <BottomCTA
+        error={error}
         onClick={() => void submit()}
         disabled={!ready || busy}
         busy={busy}
@@ -208,17 +215,20 @@ export function RegistryUploadScreen({
           }}
         />
       )}
-      <TermsSheet
-        type={termsOpen ? 'CONTRACT_PROCESSING' : null}
-        accessToken={accessToken}
-        onLoginRequired={onLoginRequired}
-        onClose={() => setTermsOpen(false)}
-        agreeLabel="동의하기"
-        onAgree={(doc) => {
-          setConsentId(doc.id)
-          setTermsOpen(false)
-        }}
-      />
+      {termsOpen && (
+        <TermsSheet
+          type="CONTRACT_PROCESSING"
+          accessToken={accessToken}
+          onExpired={onLoginRequired}
+          onClose={() => setTermsOpen(false)}
+          agreeLabel="동의하기"
+          onAgree={(doc) => {
+            setError(null)
+            setConsentId(doc.id)
+            setTermsOpen(false)
+          }}
+        />
+      )}
     </div>
   )
 }

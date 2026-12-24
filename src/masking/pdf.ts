@@ -1,4 +1,5 @@
 import { getDocument, GlobalWorkerOptions, OPS } from 'pdfjs-dist'
+import type { PDFOperatorList } from 'pdfjs-dist/types/src/display/api'
 import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import fontUrl from '@expo-google-fonts/nanum-gothic/400Regular/NanumGothic_400Regular.ttf?url'
 import { registryPreview } from './registry'
@@ -21,6 +22,64 @@ export function loadPdf(data: Uint8Array) {
   })
 }
 
+// PDF 이미지는 단위 정사각형에 그려진다. 화소 수가 아닌 변환 행렬의 행렬식이 지면 면적이다.
+function areaScale(matrix: ArrayLike<number>) {
+  return Math.abs(matrix[0]! * matrix[3]! - matrix[1]! * matrix[2]!)
+}
+
+function isScannedPage(view: number[], ops: PDFOperatorList) {
+  const pageArea = (view[2]! - view[0]!) * (view[3]! - view[1]!)
+  if (!Number.isFinite(pageArea) || pageArea <= 0) return true
+  const stack: number[] = []
+  let scale = 1
+  let area = 0
+  // 여러 조각으로 나뉜 스캔도 놓치지 않도록 겹친 영역까지 보수적으로 합산한다.
+  for (const [i, op] of ops.fnArray.entries()) {
+    const args = ops.argsArray[i]
+    switch (op) {
+      case OPS.save:
+      case OPS.beginGroup:
+        stack.push(scale)
+        break
+      case OPS.paintFormXObjectBegin:
+        stack.push(scale)
+        if (args[0]) scale *= areaScale(args[0])
+        break
+      case OPS.beginAnnotation:
+        stack.push(scale)
+        scale = areaScale(args[2]) * areaScale(args[3])
+        break
+      case OPS.restore:
+      case OPS.endGroup:
+      case OPS.paintFormXObjectEnd:
+      case OPS.endAnnotation:
+        scale = stack.pop() ?? 1
+        break
+      case OPS.transform:
+        scale *= areaScale(args)
+        break
+      case OPS.paintImageXObject:
+      case OPS.paintInlineImageXObject:
+      case OPS.paintImageMaskXObject:
+        area += scale
+        break
+      case OPS.paintImageXObjectRepeat:
+        area += scale * Math.abs(args[1] * args[2]) * (args[3].length / 2)
+        break
+      case OPS.paintImageMaskXObjectRepeat:
+        area += scale * areaScale(args.slice(1, 5)) * (args[5].length / 2)
+        break
+      case OPS.paintInlineImageXObjectGroup:
+      case OPS.paintImageMaskXObjectGroup:
+        for (const image of args[op === OPS.paintInlineImageXObjectGroup ? 1 : 0])
+          area += scale * areaScale(image.transform)
+        break
+    }
+    if (!Number.isFinite(area) || area >= pageArea / 2) return true
+  }
+  return false
+}
+
 export async function readRegistry(file: File) {
   const task = loadPdf(new Uint8Array(await file.arrayBuffer()))
   try {
@@ -29,22 +88,7 @@ export async function readRegistry(file: File) {
     const pages: string[] = []
     for (let i = 1; i <= pdf.numPages; i++) {
       const page = await pdf.getPage(i)
-      // 스캔 이미지만 있는 행은 텍스트 추출에서 사라지므로 혼합 PDF도 보류한다.
-      const ops = await page.getOperatorList()
-      if (
-        ops.fnArray.some((op: number) =>
-          [
-            OPS.paintImageXObject,
-            OPS.paintInlineImageXObject,
-            OPS.paintImageMaskXObject,
-            OPS.paintImageXObjectRepeat,
-            OPS.paintInlineImageXObjectGroup,
-            OPS.paintImageMaskXObjectGroup,
-            OPS.paintImageMaskXObjectRepeat,
-          ].some((type) => type === op),
-        )
-      )
-        throw new Error()
+      if (isScannedPage(page.view, await page.getOperatorList())) throw new Error()
       const content = await page.getTextContent()
       pages.push(
         content.items
@@ -67,7 +111,7 @@ export async function writeRegistry(pages: string[][]) {
     fetch(fontUrl),
   ])
   if (!res.ok) throw new Error()
-  const doc = await PDFDocument.create()
+  const doc = await PDFDocument.create({ updateMetadata: false })
   doc.registerFontkit(fontkit)
   const font = await doc.embedFont(await res.arrayBuffer(), { subset: true })
   const alphabet = new Set(font.getCharacterSet())

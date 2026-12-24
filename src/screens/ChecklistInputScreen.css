@@ -37,8 +37,22 @@
 }
 .checkin__row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-3);
+}
+.checkin__row .field__input {
+  min-width: 0;
+}
+.checkin__row .field__hint {
+  overflow-wrap: anywhere;
+}
+.checkin__others {
+  display: grid;
+  gap: var(--space-2);
+}
+.checkin__check .segmented__item,
+.checkin__link {
+  min-height: 44px;
 }
 .checkin__legend {
   display: flex;
@@ -70,17 +84,4 @@
   gap: 2px;
   align-self: flex-start;
   color: var(--color-blue-600);
-}
-.checkin__error {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin: 0 var(--space-6);
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-m);
-  background: var(--color-red-50);
-  color: var(--color-red-500);
-}
-.checkin__error svg {
-  flex: none;
 }

@@ -1,0 +1,23 @@
+.address-fields {
+  display: grid;
+  gap: var(--space-5);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+
+.address-fields__detail {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.address-fields .field,
+.address-fields .field__input {
+  min-width: 0;
+}
+
+.address-fields input {
+  scroll-margin-block: 120px;
+}

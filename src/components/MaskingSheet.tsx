@@ -168,7 +168,8 @@ export function RegistryReview({
             {index + 1} / {pages.length}쪽
           </p>
           <p className="t-body-2 masking__hint">
-            아래 등기 항목만 새 PDF에 담아요. 원본과 비교해 권리, 날짜, 금액이 다르면 닫아 주세요.
+            이미지 속 글자는 새 PDF에 담기지 않아요. 아래 항목을 원본과 비교해 권리, 날짜, 금액이
+            빠졌거나 다르면 닫아 주세요.
           </p>
           <div className="t-body-2 masking__preview">
             {pages[index]?.map((line, i) => (

@@ -6,6 +6,8 @@ import { viteStaticCopy } from 'vite-plugin-static-copy'
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', '')
   const target = env.VITE_API_TARGET || 'http://localhost:8080'
+  // 로컬 Spring이 Origin과 요청 Host를 대조할 수 있게 원래 Host를 유지한다.
+  const changeOrigin = !['localhost', '127.0.0.1', '[::1]'].includes(new URL(target).hostname)
   return {
     plugins: [
       react(),
@@ -40,9 +42,9 @@ export default defineConfig(({ mode }) => {
       // /health 가 /api 없이 있어서 경로를 바꿔 준다.
       proxy: {
         ...(new URL(target).port === '8080'
-          ? { '/api/health': { target, changeOrigin: true, rewrite: () => '/health' } }
+          ? { '/api/health': { target, changeOrigin, rewrite: () => '/health' } }
           : {}),
-        '/api': { target, changeOrigin: true },
+        '/api': { target, changeOrigin },
       },
     },
     test: { environment: 'jsdom', globals: true, setupFiles: ['./src/test-setup.ts'] },

@@ -87,3 +87,10 @@
   flex-direction: column;
   gap: 2px;
 }
+.shell__mock {
+  padding: var(--space-2) var(--space-4);
+  margin: 0;
+  background: var(--color-blue-50);
+  color: var(--color-grey-900);
+  text-align: center;
+}

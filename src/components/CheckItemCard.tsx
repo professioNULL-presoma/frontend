@@ -76,6 +76,11 @@ export function LegalRefs({ item }: { item: CheckItem }) {
               <p className="t-label-m">
                 {law.law_name} {law.article} ({law.title})
               </p>
+              {law.effective_date && (
+                <p className="t-caption legal__note">
+                  시행일 {law.effective_date.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1.$2.$3')}
+                </p>
+              )}
               <p className="t-body-3 legal__text">{law.text}</p>
               {law.url && (
                 <a
